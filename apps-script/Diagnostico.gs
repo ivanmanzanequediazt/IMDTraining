@@ -282,3 +282,73 @@ function limpiarFuentes_(accion) {
   });
   return k;
 }
+
+/**
+ * Sesiones de fuerza repetidas el mismo día (solo lee; escribe el resultado en la pestaña «duplicados»).
+ * Ejecutar a mano: desplegable de funciones > diagnosticarDuplicados > Ejecutar.
+ * Para cada deportista y día con más de una sesión dice de dónde sale cada una:
+ *   - «hoja»: creada al publicar desde «programacion» (y de qué Excel), con su plan y si sigue en la hoja;
+ *   - «app»: registrada en la app (por el cliente o por ti).
+ */
+function diagnosticarDuplicados() {
+  const ss = sheet_(PROG_TAB).getParent();
+  const tz = ss.getSpreadsheetTimeZone();
+  const apodos = {};
+  const dep = sheet_(DEP_TAB);
+  if (dep.getLastRow() > 1) dep.getRange(2, 1, dep.getLastRow() - 1, 2).getValues().forEach(function (v) { if (v[0]) apodos[String(v[0])] = String(v[1] || ''); });
+  // Filas de «programacion» por id de plan
+  const prog = sheet_(PROG_TAB);
+  const enHoja = {};
+  if (prog.getLastRow() > 1) {
+    const cols = Math.min(prog.getMaxColumns(), PROG_COLS);
+    prog.getRange(2, 1, prog.getLastRow() - 1, cols).getValues().forEach(function (v, i) {
+      const id = String(v[PC.id] || '');
+      if (!id || enHoja[id]) return;
+      const o = String(v[PC.origen] || '');
+      enHoja[id] = { fila: i + 2, sesion: String(v[PC.sesion] || ''), accion: String(v[PC.accion] || ''),
+        origen: o ? (o.indexOf('#') > 0 ? 'Excel (' + o.split('#')[1] + ') ' : 'Excel ') + o.replace(/^excel:/, '').replace(/#.$/, '').slice(-12) : 'a mano' };
+    });
+  }
+  const plans = readMeta_('plans');
+  const meta = readMeta_('strength');
+  const vivas = Object.keys(meta).map(function (k) { return meta[k]; }).filter(function (m) { return !m.deleted; });
+  const raws = readRaws_(vivas);
+  const porDia = {};
+  vivas.forEach(function (m, i) {
+    let d = null;
+    try { d = JSON.parse(raws[i]); } catch (e) { d = null; }
+    if (!d || !d.startTime) return;
+    const dia = Utilities.formatDate(new Date(d.startTime), tz, 'yyyy-MM-dd');
+    const k = m.userId + '|' + dia;
+    (porDia[k] = porDia[k] || []).push({ m: m, d: d, dia: dia });
+  });
+  const out = [['Deportista', 'Fecha', 'Sesión', 'De dónde sale', 'Plan', 'Plan en «programacion»', 'Origen de la fila', 'id sesión', 'Qué pasa']];
+  Object.keys(porDia).sort().forEach(function (k) {
+    const l = porDia[k];
+    if (l.length < 2) return;
+    const titulos = {};
+    l.forEach(function (x) { const t = String(x.d.type || '').trim().toLowerCase(); titulos[t] = (titulos[t] || 0) + 1; });
+    l.forEach(function (x) {
+      const deHoja = x.m.id.charAt(0) === 'x';
+      const pid = deHoja ? x.m.id.slice(1) : (x.d.planId || '');
+      const pm = pid && plans[pid];
+      const fila = pid && enHoja[pid];
+      let que = '';
+      if (deHoja && (!pm || pm.deleted)) que = 'su plan ya no existe: Publicar la quita';
+      else if (deHoja && !fila) que = 'su plan no está en «programacion» (huérfano)';
+      else if (fila && /borrar/i.test(fila.accion)) que = 'marcada Borrar: Publicar la quita';
+      else if (titulos[String(x.d.type || '').trim().toLowerCase()] > 1) que = 'mismo nombre que otra del mismo día';
+      out.push([apodos[x.m.userId] || x.m.userId, x.dia.split('-').reverse().join('/'), x.d.type || '', deHoja ? 'hoja' : 'app',
+        pid ? pid + (pm ? (pm.deleted ? ' (borrado)' : '') : ' (no existe)') : '—', fila ? 'fila ' + fila.fila + ' · ' + fila.sesion : 'no',
+        fila ? fila.origen : '—', x.m.id, que]);
+    });
+  });
+  let sh = ss.getSheetByName('duplicados');
+  if (!sh) sh = ss.insertSheet('duplicados'); else sh.clear();
+  sh.getRange(1, 1, out.length, out[0].length).setNumberFormat('@').setValues(out);
+  sh.getRange(1, 1, 1, out[0].length).setFontWeight('bold').setBackground('#e8eaed');
+  sh.setFrozenRows(1);
+  sh.autoResizeColumns(1, out[0].length);
+  ss.setActiveSheet(sh);
+  toast_(out.length > 1 ? (out.length - 1) + ' sesiones en días con más de una: mira la pestaña «duplicados»' : 'No hay días con sesiones repetidas');
+}
