@@ -208,6 +208,28 @@ function publish_(prog, tz, now) {
     quitarSesionDe(m.id);
   };
   const existingOf = function (m) { return m ? readRecord_(m, meta).data : null; };
+  // Planes hechos en la app (no desde la hoja) de un deportista, por «fecha|título»: si la hoja trae esa misma sesión
+  // (programada en la app y copiada al Excel), se usa ese plan en vez de crear otro, para que no salga repetida.
+  const usados = {};
+  groups.forEach(function (g) { g.ids.forEach(function (id) { usados[id] = true; }); });
+  const delApp = {};
+  const planDeApp = function (cid, fecha, titulo) {
+    if (!delApp[cid]) {
+      delApp[cid] = {};
+      const ms = Object.keys(meta.plans).map(function (k) { return meta.plans[k]; })
+        .filter(function (m) { return m.userId === cid && !m.deleted && !usados[m.id]; });
+      readRaws_(ms).forEach(function (raw, i) {
+        let d = null;
+        try { d = JSON.parse(raw); } catch (e) { d = null; }
+        if (!d || d.src === 'hoja' || d.kind === 'hr' || !d.date) return;
+        const k = d.date + '|' + norm_(d.title);
+        if (!delApp[cid][k]) delApp[cid][k] = ms[i];
+      });
+    }
+    const m = delApp[cid][fecha + '|' + norm_(titulo)];
+    if (m) { delete delApp[cid][fecha + '|' + norm_(titulo)]; usados[m.id] = true; }
+    return m || null;
+  };
 
   // 1) A qué grupo pertenece cada id (por si se han copiado filas con su id oculto)
   assignIds_(groups, function (id) {
@@ -242,6 +264,7 @@ function publish_(prog, tz, now) {
       id = null;
       old = null;
     }
+    if (!id) { const app = planDeApp(cid, g.fecha, g.sesion); if (app) { id = app.id; old = app; } }
     if (!id || (meta.plans[id] && !old)) id = newPlanId_(meta.plans);   // id nuevo, o el antiguo estaba borrado
     const existing = existingOf(old);
     const built = buildPlan_(g, id, cid, existing, now);

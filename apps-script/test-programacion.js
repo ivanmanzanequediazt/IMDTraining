@@ -377,6 +377,24 @@ test('Octubre de 2026: RPE de sesión 8 y 60 minutos si no hay nada anotado', ()
   eq([sep.rpePost, sep.durationMin], [null, null], 'fuera de octubre: sin valores por defecto');
 });
 
+test('Sesión programada en la app y copiada al Excel: no se duplica al publicar', () => {
+  const { ss, api } = load();
+  ss.sheets.deportistas.data.push(['d1', 'DG']);
+  const call = p => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(p) } }));
+  call({ token: 'COACH', action: 'push', records: [{ store: 'plans', id: 'appPlan1', userId: 'd1', updatedAt: 5,
+    data: { id: 'appPlan1', userId: 'd1', kind: 'strength', title: 'Pierna', date: '2027-03-09', status: 'pending', exercises: [{ name: 'Sentadilla', sets: [{ reps: 5, kg: 80 }] }] } }] });
+  setProg(ss, [
+    { apodo: 'DG', fecha: D('2027-03-09'), sesion: 'pierna', tipo: 'Fuerza', ejercicio: 'Sentadilla', series: 3, reps: 5, kg: 80 },
+    { apodo: 'DG', fecha: D('2027-03-11'), sesion: 'Torso', tipo: 'Fuerza', ejercicio: 'Press', series: 3, reps: 5, kg: 40 },
+  ]);
+  api.publicarProgramacion();
+  const vivos = live(api).filter(p => p.data.date === '2027-03-09');
+  eq(vivos.map(p => p.id), ['appPlan1'], 'usa el plan de la app (mismo día y nombre) en vez de crear otro');
+  eq([vivos[0].data.exercises[0].sets.length, vivos[0].data.src], [3, 'hoja'], 'y desde ahí lo lleva la hoja');
+  eq(col(ss, 'id')[0], 'appPlan1', 'la fila queda con ese id');
+  eq(live(api).filter(p => p.data.date === '2027-03-11').length, 1, 'las demás sesiones, normal');
+});
+
 test('Batería de ejercicios: solo el entrenador, y solo si la app la pide', () => {
   const { api } = load();
   const call = p => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(p) } }));

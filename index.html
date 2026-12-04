@@ -385,6 +385,25 @@ body.has-rest .wrap{padding-bottom:90px}
 .d-pend{width:8px;height:8px;border-radius:50%;background:var(--warn);flex:none}
 .d-plain{min-height:44px;padding-inline:12px}
 .d-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:10px}
+/* Datos para programar */
+.pl-grid{display:flex;flex-direction:column;gap:18px}.pl-main{display:flex;flex-direction:column;gap:18px;min-width:0}
+.pl-side{order:-1}.pl-ctx>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font:700 15px var(--body);padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.pl-ctx>summary::-webkit-details-marker{display:none}.pl-ctx>summary::after{content:'▾';margin-left:auto;color:var(--muted)}.pl-ctx[open]>summary::after{content:'▴'}
+.ctx-in{display:flex;flex-direction:column;gap:12px;margin-top:12px}.ctx-c{gap:8px}
+.ctx-mg{display:flex;flex-direction:column;gap:9px}.ctx-rh{display:flex;justify-content:space-between;gap:8px;font-size:13px;flex-wrap:wrap}.ctx-rh .num{font-size:12.5px}.ctx-add{color:var(--accent);font-weight:700}
+.ctx-bar{position:relative;display:flex;height:9px;border-radius:5px;background:var(--line);overflow:visible;margin-top:3px}.ctx-bar i{display:block;height:100%}
+.ctx-bar i.h,.ctx-key i.h{background:var(--accent)}.ctx-bar i.p,.ctx-key i.p{background:color-mix(in srgb,var(--accent) 45%,transparent)}.ctx-bar i.e,.ctx-key i.e{background:var(--z4)}
+.ctx-bar i:first-child{border-radius:5px 0 0 5px}.ctx-bar b{position:absolute;top:-3px;width:2px;height:15px;background:var(--ink);transform:translateX(-1px)}
+.ctx-key i.m{background:var(--ink);width:2px!important}
+.ctx-acwr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.ctx-acwr b{font:700 22px var(--display)}.ctx-acwr span{display:block;font-size:11.5px;color:var(--muted);line-height:1.2}
+.ctx-recs{display:flex;flex-direction:column;gap:7px}
+#modal .modal-card.wide-m{max-width:760px;width:min(760px,96vw)}.xls-prev{overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:10px}.xls-prev table{border-collapse:collapse;font-size:12.5px;min-width:100%}.xls-prev th,.xls-prev td{border:1px solid var(--line);padding:5px 7px;text-align:left;white-space:nowrap}.xls-prev th{background:var(--bg);font-weight:700;position:sticky;top:0}.ctx-recs>div{display:flex;flex-direction:column}
+@media (min-width:1240px){
+  #app.wide{max-width:1120px}
+  .pl-grid{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);align-items:start;gap:22px}
+  .pl-side{order:0;position:sticky;top:70px;max-height:calc(100vh - 86px);overflow:auto}
+  .pl-ctx>summary{pointer-events:none}.pl-ctx>summary::after{content:''}
+}
 @media (min-width:900px){
   body{padding-left:280px}
   #drawer{width:280px;transform:none;transition:none;box-shadow:none!important}
@@ -1470,6 +1489,42 @@ function planLoadEst(pl,rms){let rel=0,plyo=0,sets=0,plSets=0;const bwP=+(prof(p
       if(e.plyo){plyo+=r*plyoW(x)*(e.plyoKg&&+x.kg>0&&bwP?1+(+x.kg)/bwP:1);plSets++;continue}
       const pct=e.load==='pct'&&+x.pct>0?Math.min(1.2,x.pct/100):setPct({reps:r,kg:x.kg,rpe:x.rpe,rir:x.rir},rm);rel+=r*pct;sets++}}
   return {rel,plyo,sets,plSets}}
+// ===== Datos para programar (panel al lado del editor de un entrenamiento de fuerza) =====
+// Un plan como si fuera una sesión hecha, para contar sus series por grupo muscular
+const planAsSes=x=>({userId:x.userId,startTime:new Date((x.date||todayStr())+'T12:00:00').getTime(),type:x.title||'',
+  exercises:(x.exercises||[]).filter(e=>normTxt(e.name)).map(e=>({...e,unilateral:false,sets:(e.sets||[]).map(z=>({reps:z.reps,kg:z.kg,rpe:z.rpe,rir:z.rir,int:z.int}))}))});
+function planCtxVol(pl){const uid=pl.userId,ms=weekStart(new Date((pl.date||todayStr())+'T12:00:00').getTime()),D7=7*864e5;
+  const sts=stOf(uid),inR=(a,b)=>sts.filter(x=>x.startTime>=a&&x.startTime<b);
+  const hecho=muscleVolume(inR(ms,ms+D7)).groups,ant=muscleVolume(inR(ms-D7,ms)).groups,m4=muscleVolume(inR(ms-4*D7,ms)).groups;
+  const otros=S.plans.filter(x=>x.userId===uid&&x.id!==pl.id&&x.kind!=='hr'&&x.status!=='done'&&x.date&&weekStart(new Date(x.date+'T12:00:00').getTime())===ms);
+  const prog=muscleVolume(otros.map(planAsSes)).groups,este=muscleVolume([planAsSes(pl)]).groups;
+  const r1=v=>Math.round(v*2)/2,f=v=>dec(r1(v),Number.isInteger(r1(v))?0:1);
+  const rows=MG.map(([g,label])=>({g,label,h:hecho[g].sets,p:prog[g].sets,e:este[g].sets,a:ant[g].sets,m:m4[g].sets/4})).filter(x=>x.h+x.p+x.e+x.a+x.m>0);
+  const max=Math.max(1,...rows.map(x=>Math.max(x.h+x.p+x.e,x.a,x.m)));
+  const wkTxt=new Date(ms).toLocaleDateString('es-ES',{day:'numeric',month:'short'});
+  if(!rows.length)return `<span class="lbl">Series por grupo · semana del ${wkTxt}</span><span class="hint">Aún no hay series esta semana ni en las 4 anteriores. Añade ejercicios para ver cómo se reparte.</span>`;
+  return `<span class="lbl">Series por grupo · semana del ${wkTxt}</span>
+    <div class="ctx-mg">${rows.map(x=>{const tot=x.h+x.p+x.e,diff=x.m?Math.round((tot-x.m)/x.m*100):null;
+      return `<div class="ctx-r"><div class="ctx-rh"><span>${x.label}</span><span class="num"><b>${f(tot)}</b>${x.e?`<span class="ctx-add"> (+${f(x.e)})</span>`:''}<span class="muted"> · ant. ${f(x.a)} · media ${f(x.m)}</span>${diff!=null&&tot>0&&Math.abs(diff)>=25?` <span class="tag ${diff>0?'pend':'str'}">${diff>0?'+':''}${diff} %</span>`:''}</span></div>
+        <div class="ctx-bar" aria-hidden="true"><i class="h" style="width:${x.h/max*100}%"></i><i class="p" style="width:${x.p/max*100}%"></i><i class="e" style="width:${x.e/max*100}%"></i>${x.m?`<b style="left:${Math.min(100,x.m/max*100)}%"></b>`:''}</div></div>`}).join('')}</div>
+    <div class="acwr-key ctx-key"><span><i class="h"></i>Hecho</span><span><i class="p"></i>Programado</span><span><i class="e"></i>Esta sesión</span><span><i class="m"></i>Media 4 sem.</span></div>
+    <span class="hint">Cada serie cuenta 1 en su grupo principal y ½ en los secundarios. El % sale cuando la semana se aleja un 25 % o más de la media de las 4 anteriores.</span>`}
+function planCtxAcwr(pl){const uid=pl.userId,items=loadItems(uid);if(!items.some(x=>x.load))return '';
+  const day=new Date((pl.date||todayStr())+'T12:00:00').getTime(),meth=lsGet('acwrMethod')==='ewma'?'ewma':'ra';
+  const rec=stOf(uid).map(stLoad).filter(x=>x>0).slice(0,6),est=rec.length?Math.round(rec.reduce((a,b)=>a+b,0)/rec.length):480;
+  const at=(its,t)=>{const ser=acwrSeries(dailyLoads(its,Math.max(t,Date.now())),meth);const k=dayKey(t);return (ser.find(x=>x.t===k)||ser[ser.length-1]||{}).ratio??null};
+  const hoy=at(items,Date.now()),sin=at(items,day),con=at([...items,{t:day,load:est}],day);
+  const chip=r=>{const s2=acwrStatus(r);return `<b class="num" style="color:${s2.z?zc(s2.z):'inherit'}">${r==null?'—':dec(r,2)}</b>`};
+  return `<span class="lbl">ACWR</span><div class="ctx-acwr"><div>${chip(hoy)}<span>Hoy</span></div><div>${chip(sin)}<span>Ese día, sin esta sesión</span></div><div>${chip(con)}<span>Con esta sesión</span></div></div>
+    <span class="hint">«Con esta sesión» supone una carga como la media de sus últimas sesiones de fuerza (${est} UA, RPE × minutos).</span>`}
+function planCtxRecs(pl){const wk=Date.now()-28*864e5,r=exerciseRecords(pl.userId).filter(x=>x.n>1&&[x.kg,x.rep,x.rm].some(y=>y&&y.t>=wk&&y.t>x.first))
+    .sort((a,b)=>Math.max(b.kg.t,b.rep.t,b.rm?.t||0)-Math.max(a.kg.t,a.rep.t,a.rm?.t||0)).slice(0,6);
+  if(!r.length)return `<span class="lbl">Récords recientes</span><span class="hint">Ningún récord nuevo en las últimas 4 semanas.</span>`;
+  return `<span class="lbl">Récords recientes (4 semanas)</span><div class="ctx-recs">${r.map(x=>{const bw=x.kg.kg===0,t=Math.max(x.kg.t,x.rep.t,x.rm?.t||0);
+    return `<div><b>${esc(x.name)}</b>${x.variant?`<span class="muted"> · ${esc(x.variant)}</span>`:''}<span class="hint num">${bw?x.rep.reps+' reps (p. corp.)':fmtKg(x.kg.kg)+' kg × '+x.kg.reps}${x.rm?` · 1RM est. ${fmtKg(x.rm.v)} kg`:''} · ${fmtDate(t)}</span></div>`}).join('')}</div>`}
+const planCtxLive=pl=>`<div class="card ctx-c" id="plCtxVol">${planCtxVol(pl)}</div>${(a=>a?`<div class="card ctx-c" id="plCtxAcwr">${a}</div>`:'')(planCtxAcwr(pl))}`;
+function planCtxHTML(pl){let o=innerWidth>=1240;try{const v=lsGet('plCtx');if(v)o=v==='1'}catch(e){}
+  return `<details class="pl-ctx"${o?' open':''}><summary>${ic('chart')} Datos para programar</summary><div class="ctx-in">${planCtxLive(pl)}<div class="card ctx-c">${planCtxRecs(pl)}</div></div></details>`}
 function perioPlanHTML(pl){const p=prof(pl.userId),pr=perioOf(p);if(!pr||!pl.date||pl.kind==='hr')return'';
   const ms=weekStart(new Date(pl.date+'T12:00:00').getTime()),w=perioWeeks(pr,p.id).find(x=>x.ms===ms);if(!w)return'';
   const m=perioMetric(pr.metric),u=perioUnit(m),tipo=(PERIO_TYPES.find(t=>t[0]===w.k)||[,''])[1];
@@ -2671,13 +2726,40 @@ V.plan=()=>{const pl=planById(S.arg);if(!pl)return'';const p=prof(pl.userId),cl=
   // Acciones
   if(done)h+=`<div class="note info slim">${ic('info')}<span class="hint">Hecho ${pl.doneAt?fmtDT(pl.doneAt):''}.${doneSes?'':' La sesión llegará cuando el deportista te envíe sus datos.'}</span></div>${doneSes?`<button class="btn wide" data-act="plOpenDone">Ver la sesión realizada</button>`:''}`;
   if(cl){if(!done)h+=`<button class="btn primary wide big-btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}${pl.status==='inprogress'?'Continuar entrenamiento':'Empezar entrenamiento'}</button>`}
-  else h+=`<div class="plan-actions"><button class="btn primary" data-act="plSend">${ic('send')}Enviar a ${esc(p?.name||'deportista')}</button>${done?'':`<button class="btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}Hacerlo ahora (presencial)</button>`}</div>
+  else h+=`${pl.kind!=='hr'?`<button class="btn wide" data-act="plExcel">${ic('copy','sm')}Copiar para el Excel</button>`:''}<div class="plan-actions"><button class="btn primary" data-act="plSend">${ic('send')}Enviar a ${esc(p?.name||'deportista')}</button>${done?'':`<button class="btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}Hacerlo ahora (presencial)</button>`}</div>
     ${pl.sentAt?`<span class="hint">Enviado ${ago(pl.sentAt)}. Si lo cambias, vuelve a enviarlo.</span>`:''}
     ${info('Pulsa «Enviar» y elige WhatsApp. Tu deportista abre el archivo con IMDTraining (compartiéndolo a la app o con «Abrir entrenamiento recibido» en el menú) y le aparecerá en su resumen. Al hacerlo, la sesión se rellena con lo programado y solo tiene que anotar lo que cambie y el RPE. Cuando te envíe sus datos, este entrenamiento se marcará como hecho.<br><br>«Hacerlo ahora» es para cuando lo entrenas tú en persona: lo registras en tu móvil y al terminar puedes enviarle la sesión.','Cómo funciona')}`;
   h+=`<details class="card danger-zone"><summary>Borrar entrenamiento programado</summary><button class="btn danger wide" data-act="plDel">Borrar</button></details>`;
+  if(!cl&&pl.kind!=='hr'&&p)return `<div class="pl-grid"><div class="pl-main">${h}</div><aside class="pl-side">${planCtxHTML(pl)}</aside></div>`;
   return h};
 function planActHTML(pl){const a=(pl.exercises||[]).map((e,oi)=>[e,oi]).filter(([e])=>e.act&&normTxt(e.name));if(!a.length)return'';
   return `<section class="sec"><h3>Activación</h3><div class="card"><div class="act-list">${a.map(([e,oi])=>`<div class="act-row" style="cursor:default"><span class="act-box" aria-hidden="true"></span><span class="grow"><b>${esc(e.name)}</b><span class="hint num">${[actPlanTxt(e.sets),esc(e.variant||'')].filter(x=>x).join(' · ')}</span></span>${howBtn(e,`data-src="plan" data-i="${oi}"`)}</div>`).join('')}</div></div></section>`}
+// ===== Copiar un entrenamiento programado para pegarlo en el Excel (plantilla de 4 tablas por semana) =====
+// Columnas: Bloque · Ejercicio · Series · Reps · Nota reps · Peso (kg) [o Peso O · Peso S] · RPE · Unilateral · Observaciones.
+// Las series iguales seguidas van en una fila; si cambian (pirámide), una fila por cada tramo. Al importar el Excel vuelve igual.
+const INT_RPE={1:3,2:5,3:8};  // el importador saca la intensidad de la pliometría del RPE (< 4 baja, 4-6 media, > 6 alta)
+function planExcelRows(pl,modo){let lastB='';const out=[];
+  for(const e of pl.exercises||[]){if(!normTxt(e.name))continue;
+    const b=e.act?'Activación':e.plyo?'Pliometría':'Fuerza';const bl=b!==lastB?b:'';lastB=b;
+    const pesoCols=kg=>modo==='o'?[kg,'']:modo==='s'?['',kg]:[kg];
+    const obsBase=[e.note||''];if(e.load==='pct')obsBase.push('%1RM');
+    if(e.act&&!(e.sets||[]).some(x=>x.reps||x.kg)){out.push([bl,e.name,'','',e.variant||'',...pesoCols(''),'','',obsBase.filter(x=>x).join(' · ')]);continue}
+    const grupos=[];for(const x of e.sets||[]){const k=[x.reps??'',x.kg??'',x.pct??'',x.rpe??'',x.rir??'',x.int??''].join('|');const g=grupos[grupos.length-1];if(g&&g.k===k)g.n++;else grupos.push({k,n:1,x})}
+    grupos.forEach((g,i)=>{const x=g.x,obs=[...obsBase];if(x.rir!=null&&x.rir!=='')obs.push('RIR '+x.rir);if(e.load==='pct'&&x.pct)obs.push(x.pct+' %');
+      const rpe=x.rpe!=null&&x.rpe!==''?x.rpe:e.plyo&&x.int?INT_RPE[x.int]:'';
+      const kg=e.plyo&&!e.plyoKg?'':(x.kg??'');
+      out.push([i?'':bl,e.name,g.n,x.reps??'',e.variant||'',...pesoCols(kg===''?'':String(kg).replace('.',',')),String(rpe).replace('.',','),e.unilateral?'Sí':'',i?'':[...new Set(obs.filter(y=>y))].join(' · ')])})}
+  return out}
+function openPlanExcel(pl){S.modalKind='plxls';const modo=lsGet('xlsModo')||'c',rows=planExcelRows(pl,modo);
+  const head=['Bloque','Ejercicio','Series','Reps','Nota reps',...(modo==='c'?['Peso (kg)']:['Peso O','Peso S']),'RPE','Unilateral','Observaciones'];
+  const dia=pl.date?new Date(pl.date+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long'}):'';
+  $('#modal').innerHTML=`<div class="modal-card wide-m" role="dialog" aria-modal="true" aria-labelledby="xlT"><div class="sec-h"><h2 id="xlT">Copiar para el Excel</h2><button class="icon-btn" data-act="wClose" aria-label="Cerrar">×</button></div>
+    <div class="field"><span class="lbl">Plantilla</span><div class="seg three" role="radiogroup">${[['c','Un cliente'],['o','Pareja: 1.ª col.'],['s','Pareja: 2.ª col.']].map(([k,l])=>`<button type="button" role="radio" aria-checked="${modo===k}" class="${modo===k?'on':''}" data-act="plXlsModo" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <span class="hint">En la tabla de la sesión del Excel pon <b>Día: ${esc(dia)}</b> y <b>Nombre: ${esc(pl.title||'')}</b>. Luego haz clic en la primera celda de <b>Bloque</b> (debajo de la cabecera) y pega (Ctrl+V).</span>
+    <div class="xls-prev"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(String(c))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <button class="btn primary wide" data-act="plXlsCopy">${ic('copy','sm')}Copiar ${rows.length} fila${rows.length===1?'':'s'}</button>
+    <span class="hint">En pliometría la intensidad va como RPE (baja 3 · media 5 · alta 8), que es como la lee el importador. El RIR y el %1RM van en Observaciones.</span></div>`;
+  $('#modal').hidden=false;document.body.classList.add('modal-open')}
 // Empezar un entrenamiento programado
 async function startPlan(pl){const p=prof(pl.userId);if(!p){toast('No se encuentra el perfil de este entrenamiento');return}
   if(pl.kind==='hr'){if(S.rec){toast('Ya hay una sesión grabándose');return}S.form={type:pl.hr?.type||pl.title,planId:pl.id};go('pre',p.id,{keepForm:true});return}
@@ -2706,7 +2788,9 @@ $('#app').addEventListener('input',e=>{if(S.view!=='plan'||isClient())return;con
       if(ex.load==='pct'){const rm=planRM(pl.userId,ex);x.kg=rm&&x.pct?roundKg(rm*x.pct/100):null;const h=$('#plrm'+el.dataset.pe);if(h&&rm)h.textContent=`1RM est. ${fmtKg(rm)} kg → ${pctKgText(ex,rm)}`}}
     else ex[el.dataset.pk]=el.value}
   else return;
-  savePlanSoon(pl);const t=$('#plTot');if(t)t.textContent=planSummary(pl);const pp=$('#plPerio');if(pp)pp.innerHTML=perioPlanHTML(pl)});
+  savePlanSoon(pl);const t=$('#plTot');if(t)t.textContent=planSummary(pl);const pp=$('#plPerio');if(pp)pp.innerHTML=perioPlanHTML(pl);
+  const cv=$('#plCtxVol');if(cv)cv.innerHTML=planCtxVol(pl);const ca=$('#plCtxAcwr');if(ca)ca.innerHTML=planCtxAcwr(pl)});
+document.addEventListener('toggle',e=>{if(e.target.classList?.contains('pl-ctx'))try{lsSet('plCtx',e.target.open?'1':'0')}catch(x){}},true);
 $('#app').addEventListener('change',e=>{if(S.view!=='plan'||isClient())return;const pl=planById(S.arg),el=e.target;if(!pl)return;
   if(el.dataset.pk==='unilateral'){pl.exercises[+el.dataset.pe].unilateral=el.checked;savePlan(pl).then(rerenderKeepFocus)}
   if(el.dataset.pk==='act'){pl.exercises[+el.dataset.pe].act=el.checked;savePlan(pl).then(rerenderKeepFocus)}
@@ -3122,7 +3206,7 @@ function render(){
   if(brandV)tt.innerHTML=BRAND_HTML;else tt.textContent=TITLES[S.view]();
   $('#back').hidden=S.view==='home'||S.view==='live'||S.view==='recov'||S.view==='welcome'||(isClient()&&!S.stack.length&&(S.view==='profile'||S.view==='edit'));
   menuBtn.hidden=S.view==='live'||S.view==='recov'||S.view==='welcome';renderDrawer();
-  $('#app').innerHTML=V[S.view]();
+  $('#app').innerHTML=V[S.view]();$('#app').classList.toggle('wide',!!$('#app .pl-grid'));
   if(S.view==='edit'){updZprev();$('#pform').addEventListener('input',updZprev);$('#pform').addEventListener('submit',e=>{e.preventDefault();saveProfile()})}
   if(S.view==='profile'){drawProfileCharts();drawWell($('#wellChart'),S.arg);
     const pp=prof(S.arg);if(isClient()&&pp&&!pp.remote&&(S.ptab||'res')==='res'&&$('#modal').hidden&&!wellDay(pp.id,todayStr())&&lsGet('wellSkip_'+pp.id)!==todayStr())setTimeout(()=>{if(S.view==='profile'&&$('#modal').hidden)openWell(pp.id)},350)}
@@ -3230,6 +3314,10 @@ const A={
     else{e.load='kg';for(const x of e.sets){if(rm&&x.pct)x.kg=roundKg(rm*x.pct/100);delete x.pct}}
     await savePlan(pl);const y=scrollY;render();scrollTo(0,y)},
   plSend(){sendPlan(planById(S.arg))},
+  plExcel(){const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
+  plXlsModo(_,b){lsSet('xlsModo',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
+  async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+    try{await navigator.clipboard.writeText(tsv);toast('Copiado: pégalo en la primera celda de Bloque de esa sesión')}catch(e){toast('No se pudo copiar: selecciona la tabla y cópiala a mano')}},
   plStart(){startPlan(planById(S.arg))},
   plOpenDone(){const pl=planById(S.arg);if(stById(pl.doneId))go('ssum',pl.doneId);else go('summary',pl.doneId)},
   plDel(_,b){arm(b,'Pulsa otra vez para borrar',async()=>{const id=S.arg;await DB.del('plans',id);S.plans=S.plans.filter(x=>x.id!==id);back();toast('Entrenamiento borrado')})},
