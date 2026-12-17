@@ -2592,7 +2592,7 @@ function planCalendar(p){const off=S.calOff||0,mon=new Date(weekStart(Date.now()
     <div class="wk-days">${strip}</div>
     <div class="wk-sel"><div class="sec-h"><h4>${dayName.charAt(0).toUpperCase()+dayName.slice(1)}</h4></div>
       ${pl.length||ss.length?`<div class="list">${pl.map(planItem).join('')}${ss.map(sessItem).join('')}</div>`:`<div class="empty small">${sel<today?'Nada programado ni registrado este día.':'Día libre. Programa un entrenamiento y envíaselo por WhatsApp.'}</div>`}
-      <button class="btn wide" data-act="newPlanDay" data-d="${sel}">${ic('plus')}Programar para el ${fmt(selD,{weekday:'long',day:'numeric'})}</button></div>
+      <div class="g2"><button class="btn" data-act="newPlanDay" data-d="${sel}">${ic('plus')}Programar el ${fmt(selD,{weekday:'long',day:'numeric'})}</button><button class="btn" data-act="newPlanDay" data-paste="1" data-d="${sel}">${ic('copy','sm')}Pegar del Excel</button></div></div>
     ${nP?`<div class="wk-acts"><button class="btn" data-act="calCopy">${ic('copy')}Copiar semana</button><button class="btn" data-act="calSend">${ic('send')}Enviar semana</button></div>`:''}
     ${late.length?`<details class="rec-grp"><summary><span>Atrasados sin hacer</span><span class="muted num">${late.length}</span></summary><div class="list">${late.map(planItem).join('')}</div></details>`:''}
     ${info('Muévete de semana con ‹ ›, toca un día para ver lo que tiene y programa ahí. Puntos: naranja pendiente, morado en curso, verde hecho, gris sesión registrada sin programar. «Copiar semana» repite los entrenamientos de la semana en las siguientes (útil si el microciclo se repite) y «Enviar semana» manda todos los pendientes en un solo archivo.','Cómo funciona')}</section>`}
@@ -2612,7 +2612,7 @@ function monthCalendar(p){const off=S.mOff||0,now=new Date(),m0=new Date(now.get
   if(sel){const o=on(sel),dn=new Date(sel+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'});
     const tItem=t=>`<button class="item" data-act="openTest" data-id="${t.id}"><span class="grow"><span class="t num">${testHeadline(t)}</span><span class="s">Test · ${fmtDT(t.date)}</span></span></button>`;
     day=`<div class="wk-sel"><div class="sec-h"><h4>${dn.charAt(0).toUpperCase()+dn.slice(1)}</h4></div>${o.s.length||o.t.length||o.p.length?`<div class="list">${o.s.map(sessItem).join('')}${o.t.map(tItem).join('')}${o.p.map(planItem).join('')}</div>`:`<div class="empty small">Nada este día.</div>`}
-      ${isClient()?'':`<button class="btn wide" data-act="newPlanDay" data-d="${sel}">${ic('plus')}Programar para el ${new Date(sel+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric'})}</button>`}</div>`}
+      ${isClient()?'':`<div class="g2"><button class="btn" data-act="newPlanDay" data-d="${sel}">${ic('plus')}Programar el ${new Date(sel+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long',day:'numeric'})}</button><button class="btn" data-act="newPlanDay" data-paste="1" data-d="${sel}">${ic('copy','sm')}Pegar del Excel</button></div>`}</div>`}
   return `<section class="sec"><div class="wk-nav"><button class="icon-btn" data-act="mNav" data-v="-1" aria-label="Mes anterior">‹</button><div class="wk-lab"><b>${label.charAt(0).toUpperCase()+label.slice(1)}</b><span class="muted num">${nS} sesi${nS===1?'ón':'ones'}${nT?` · ${nT} test`:''}${nP?` · ${nP} programada${nP===1?'':'s'} sin hacer`:''}</span></div><button class="icon-btn" data-act="mNav" data-v="1" aria-label="Mes siguiente">›</button></div>
     <div class="mcal">${['L','M','X','J','V','S','D'].map(d=>`<span class="wd">${d}</span>`).join('')}${cells}</div>
     <div class="mc-key"><span><i class="c-st"></i>Fuerza</span><span><i class="c-hr"></i>Aeróbico</span><span><i class="c-ts"></i>Test</span><span><i class="c-pl"></i>Programada sin hacer</span>${off!==0?`<button class="link" data-act="mNav" data-v="0">Volver a hoy</button>`:''}</div>
@@ -3315,7 +3315,7 @@ const A={
   meNew(){closeModal();lsSet('mode','client');lsSet('coachDev','1');S.modeFallback=null;S.stack=[];S.view='edit';S.arg=null;S.form={};render();window.scrollTo(0,0)},
   goMe(){switchMode()},
   pSort(_,b){lsSet('pSort',b.dataset.v);render()},
-  newPlanDay(_,b){S.calDay=b.dataset.d;newPlanFor(S.arg,b.dataset.d)},
+  async newPlanDay(_,b){S.calDay=b.dataset.d;await newPlanFor(S.arg,b.dataset.d);if(b.dataset.paste){S.pasteTxt='';openPlanPaste()}},
   calCopy(){S.copyN=1;openCopyWeek()},
   copyN(_,b){S.copyN=+b.dataset.v;openCopyWeek()},
   copyGo(){copyWeek()},
