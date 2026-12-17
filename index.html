@@ -397,7 +397,7 @@ body.has-rest .wrap{padding-bottom:90px}
 .ctx-key i.m{background:var(--ink);width:2px!important}
 .ctx-acwr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.ctx-acwr b{font:700 22px var(--display)}.ctx-acwr span{display:block;font-size:11.5px;color:var(--muted);line-height:1.2}
 .ctx-recs{display:flex;flex-direction:column;gap:7px}
-#modal .modal-card.wide-m{max-width:760px;width:min(760px,96vw)}.xls-prev{overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:10px}.xls-prev table{border-collapse:collapse;font-size:12.5px;min-width:100%}.xls-prev th,.xls-prev td{border:1px solid var(--line);padding:5px 7px;text-align:left;white-space:nowrap}.xls-prev th{background:var(--bg);font-weight:700;position:sticky;top:0}.ctx-recs>div{display:flex;flex-direction:column}
+#modal .modal-card.wide-m{max-width:760px;width:min(760px,96vw)}#pasteBox{font:13px/1.4 ui-monospace,monospace;white-space:pre;overflow:auto}.paste-prev{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.paste-prev ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}.xls-prev{overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:10px}.xls-prev table{border-collapse:collapse;font-size:12.5px;min-width:100%}.xls-prev th,.xls-prev td{border:1px solid var(--line);padding:5px 7px;text-align:left;white-space:nowrap}.xls-prev th{background:var(--bg);font-weight:700;position:sticky;top:0}.ctx-recs>div{display:flex;flex-direction:column}
 @media (min-width:1240px){
   #app.wide{max-width:1120px}
   .pl-grid{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);align-items:start;gap:22px}
@@ -2690,6 +2690,7 @@ V.plan=()=>{const pl=planById(S.arg);if(!pl)return'';const p=prof(pl.userId),cl=
         <div class="field"><label for="plZone">Zona</label><select id="plZone" data-pf="hr.zone">${[1,2,3,4,5].map(z=>`<option value="${z}"${+h2.zone===z?' selected':''}>Z${z}</option>`).join('')}</select></div></div>
         ${p?`<span class="hint num">Z${h2.zone} para ${esc(p.name)}: ${(()=>{const lim=zoneLimits(p),z=+h2.zone;return `${lim[z-1]}–${z<5?lim[z]-1:p.hrMax} ppm`})()}</span>`:''}</div>`}
     else{const prev=stOf(pl.userId).slice(0,12),em=effMode(pl.userId);h+=`<div id="plPerio">${perioPlanHTML(pl)}</div>`+effSeg(pl.userId);
+      h+=`<button class="btn wide" data-act="plPaste">${ic('copy','sm')}Pegar desde el Excel</button>`;
       if(prev.length)h+=`<div class="field"><label for="plCopy">Copiar ejercicios de una sesión anterior</label><select id="plCopy"><option value="">Elegir sesión…</option>${prev.map(x=>`<option value="${x.id}">${esc(x.type)} · ${fmtDate(x.startTime)}</option>`).join('')}</select></div>`;
       const plPrev=lastTimes({userId:pl.userId,id:'',startTime:Infinity}); // lo que hizo la última vez cada ejercicio
       const ins=(i,act)=>`<button type="button" class="ins-here" data-act="plInsEx" data-i="${i}">＋ Añadir ${act?'activación':'ejercicio'} aquí</button>`;
@@ -2760,6 +2761,70 @@ function openPlanExcel(pl){S.modalKind='plxls';const modo=lsGet('xlsModo')||'c',
     <button class="btn primary wide" data-act="plXlsCopy">${ic('copy','sm')}Copiar ${rows.length} fila${rows.length===1?'':'s'}</button>
     <span class="hint">En pliometría la intensidad va como RPE (baja 3 · media 5 · alta 8), que es como la lee el importador. El RIR y el %1RM van en Observaciones.</span></div>`;
   $('#modal').hidden=false;document.body.classList.add('modal-open')}
+// ===== Pegar una sesión copiada del Excel (plantilla: Bloque · Ejercicio · Series · Reps · Nota reps · Peso · RPE · Unilateral · Observaciones) =====
+// Sirve sin pasar por la hoja de Google: se pega en el entrenamiento programado de ese cliente y se sincroniza como cualquier plan.
+const xNorm=v=>normTxt(String(v??'')).normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,'').trim();
+function xBloque(b){const k=xNorm(b).replace(/ /g,'');if(!k)return '';
+  if(/concurrente/.test(k))return 'conc';
+  if(/^(activacion|movilidad|calentamiento|warmup|prehab)/.test(k)||/^act[a-z]{0,6}cion$/.test(k))return 'act';
+  if(/^(aerobico|cardio|ssee)/.test(k))return 'aer';
+  if(/^(fuerza|potencia|pliometri|saltos|velocidad|lanzamientos|deceleracion|estructura|pp|ppal|principal|parteprincipal|pprincipal)/.test(k))return 'p';
+  return 'otra'}
+const xNum=v=>{const m=String(v??'').replace(/(\d)'(\d)/,'$1.$2').match(/\d+(?:[.,]\d+)?/);return m?+m[0].replace(',','.'):null};
+const xSeg=t=>{t=String(t||'').replace(/[’′]/g,"'").replace(/[”″]/g,'"').replace(/,/g,'.');let m=t.match(/(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)\s*(''|")/);if(m)return +m[1]*60+ +m[2];
+  m=t.match(/(\d+(?:\.\d+)?)\s*(''|"|s\b|sg\b|seg|segundo)/i);if(m)return +m[1];m=t.match(/(\d+(?:\.\d+)?)\s*('(?!')|min)/i);return m?+m[1]*60:null};
+const X_PLYO=/ (salto|saltos|jump|jumps|pogo|pogos|drop|bound|bounds|multisalto|multisaltos|abalakov|cmj|comba|valla|vallas|hop|hops|patinador|skater|frenada|frenadas|snap|tuck|rebote|rebotes|slam|balon|lanzamiento|lanzamientos|throw) /;
+function parseExcelPaste(txt,pesoIdx){
+  const lines=String(txt||'').replace(/\r/g,'').split('\n').map(l=>l.split('\t').map(c=>c.trim()));
+  let col=null,titulo='',hi=-1;const pesos=[];
+  lines.forEach((r,i)=>{r.forEach((c,j)=>{const k=xNorm(c);if(k==='nombre'||k==='nombre:'){const v=r.slice(j+1).find(x=>x);if(v&&!titulo)titulo=v}});
+    if(col)return;const ks=r.map(xNorm);if(!ks.some(k=>k==='ejercicio'||k==='ejercicios'))return;
+    col={};hi=i;ks.forEach((k,j)=>{const z=k.replace(/ /g,'');if(z==='bloque'||z==='parte')col.bloque=j;else if(z==='ejercicio'||z==='ejercicios')col.name=j;else if(z==='series')col.series=j;
+      else if(z==='reps'||z==='repeticiones')col.reps=j;else if(z.startsWith('notarep'))col.nota=j;else if(z==='rpe')col.rpe=j;else if(z==='unilateral')col.uni=j;
+      else if(z.startsWith('observ'))col.obs=j;else if(z.startsWith('pliometr'))col.plyo=j;else if(z.startsWith('peso')||z==='kg'||z==='carga')pesos.push({j,l:(k.match(/^peso\s+([a-z])$/)||[])[1]?.toUpperCase()||''})})});
+  let rows=hi>=0?lines.slice(hi+1):lines;
+  if(!col){const n=Math.max(...lines.map(r=>r.length));col={bloque:0,name:1,series:2,reps:3,nota:4};
+    if(n>=10){pesos.push({j:5,l:'O'},{j:6,l:'S'});Object.assign(col,{rpe:7,uni:8,obs:9})}else{pesos.push({j:5,l:''});Object.assign(col,{rpe:6,uni:7,obs:8})}}
+  const pj=pesos[Math.min(pesoIdx||0,Math.max(0,pesos.length-1))]?.j;
+  const g=(r,k)=>col[k]==null?'':(r[col[k]]??'');
+  const exs=[];let bloque='',bloqueTxt='',cardio=null,avisos=[];
+  for(const r of rows){const name=g(r,'name').replace(/\s+/g,' ');
+    if(g(r,'bloque')&&!/^sesion\b/.test(xNorm(g(r,'bloque')))){bloque=xBloque(g(r,'bloque'));bloqueTxt=g(r,'bloque')}
+    if(!name||/^(sesion|dia|nombre|rpe pre|rpe post)\b/.test(xNorm(name)))continue;
+    const tipo=bloque||'p';if(tipo==='otra')continue;
+    const obs=g(r,'obs'),nota=g(r,'nota'),repsTxt=g(r,'reps'),pesoTxt=pj==null?'':String(r[pj]??'');
+    if(tipo==='aer'){const t=obs||repsTxt,mn=xNum(t),z=String(t).match(/z\s*([1-5])/i);cardio={type:name,minutes:mn||20,zone:z?+z[1]:2};continue}
+    const no=' '+xNorm(name)+' ',on=xNorm(obs),core=/(^| )core( |$)/.test(on);
+    const act=tipo==='act'&&!core&&!/pliometr/.test(on)&&!/nordic/.test(no);
+    const partes=name.split('+').map(x=>x.replace(/[()]/g,' ').replace(/\s+/g,' ').trim()).filter(x=>x);
+    const n=partes.length,variante=[n===2?'biserie':n===3?'triserie':n>3?'circuito':'',nota].filter(x=>x).join(' · ');
+    const series=Math.max(1,Math.min(20,Math.round(xNum(g(r,'series'))||1)));
+    const div=(t)=>{const q=String(t||'').split(/\s*(?:[\/;]|\s+y\s+)\s*/).filter(x=>x);return q.length===n?q:null};
+    const repsP=n>1?div(repsTxt):null,pesoP=n>1?div(pesoTxt):null,rpeP=n>1?div(g(r,'rpe')):null;
+    partes.forEach((nm,k)=>{const plyo=!act&&(/^pliometr/.test(xNorm(bloqueTxt))||/pliometr/.test(on)||X_PLYO.test(' '+xNorm(nm)+' ')||/^(si|s|x|1)$/.test(xNorm(g(r,'plyo'))));
+      const rt=repsP?repsP[k]:repsTxt,seg=xSeg(rt),reps=seg?Math.max(1,Math.round(plyo?seg*2:seg/3)):xNum(rt);
+      const pt=pesoP?pesoP[k]:(k===0?pesoTxt:''),kg=pt?xNum(pt):null,rpe=xNum(rpeP?rpeP[k]:g(r,'rpe'));
+      const nota2=[pt&&/[a-záéíóúñ]{2}/i.test(pt)?pt:'',obs].filter(x=>x).join(' · '),varTxt=[variante,rt&&!/^\d+$/.test(rt)&&!seg?rt:''].filter(x=>x).join(' · ');
+      const set=plyo?{reps,int:rpe==null?2:rpe<4?1:rpe<=6?2:3,...(kg>0?{kg}:{}),rpe:null}:act?{reps,kg:kg>0?kg:null}:{reps,kg:kg>0?kg:null,rpe:rpe!=null&&rpe<=10?rpe:null};
+      const last=exs[exs.length-1];
+      if(last&&normTxt(last.name)===normTxt(nm)&&(last.variant||'')===varTxt&&!!last.act===act){for(let q=0;q<series;q++)last.sets.push({...set});return}
+      const ex={name:nm,variant:varTxt,unilateral:/^(si|s|x|1)$/.test(xNorm(g(r,'uni'))),sets:Array.from({length:series},()=>({...set}))};
+      if(nota2)ex.note=nota2;if(act)ex.act=true;if(plyo){ex.plyo=true;ex.plyoAuto=false;if(kg>0)ex.plyoKg=true}
+      exs.push(ex)})}
+  return {exs,titulo,cardio,pesos:pesos.map(x=>x.l||'Peso'),avisos}}
+function openPlanPaste(){S.modalKind='plpaste';const pl=planById(S.arg);if(!pl)return;const d=S.pasteTxt||'',pi=+(lsGet('pastePeso')||0),r=parseExcelPaste(d,pi);
+  const act=r.exs.filter(e=>e.act),main=r.exs.filter(e=>!e.act);
+  const li=e=>`<li><b>${esc(e.name)}</b>${e.variant?` <span class="muted">· ${esc(e.variant)}</span>`:''} <span class="hint num">${e.sets.length}×${e.sets[0]?.reps??'—'}${e.sets[0]?.kg?' · '+fmtKg(e.sets[0].kg)+' kg':''}${e.plyo?' · pliometría':''}${e.unilateral?' · unilateral':''}${e.note?' · '+esc(e.note):''}</span></li>`;
+  $('#modal').innerHTML=`<div class="modal-card wide-m" role="dialog" aria-modal="true" aria-labelledby="ppT"><div class="sec-h"><h2 id="ppT">Pegar desde el Excel</h2><button class="icon-btn" data-act="wClose" aria-label="Cerrar">×</button></div>
+    <span class="hint">En el Excel selecciona la tabla de la sesión (puedes incluir la fila de cabecera y las de Día y Nombre), cópiala (Ctrl+C) y pégala aquí (Ctrl+V).</span>
+    <textarea id="pasteBox" rows="5" placeholder="Pega aquí las filas de la sesión…" aria-label="Filas copiadas del Excel">${esc(d)}</textarea>
+    ${r.pesos.length>1?`<div class="field"><span class="lbl">¿Qué columna de peso es de ${esc(prof(pl.userId)?.name||'este cliente')}?</span><div class="seg" role="radiogroup">${r.pesos.map((l,i)=>`<button type="button" role="radio" aria-checked="${pi===i}" class="${pi===i?'on':''}" data-act="plPastePeso" data-v="${i}">${l==='Peso'?'Peso '+(i+1):'Peso '+l}</button>`).join('')}</div></div>`:''}
+    ${r.exs.length||r.cardio?`<div class="paste-prev">${r.titulo?`<span class="lbl">Nombre: ${esc(r.titulo)}</span>`:''}
+      ${act.length?`<span class="lbl">Activación</span><ul>${act.map(li).join('')}</ul>`:''}${main.length?`<span class="lbl">Parte principal</span><ul>${main.map(li).join('')}</ul>`:''}
+      ${r.cardio?`<span class="lbl">Aeróbico post-sesión</span><span class="hint">${esc(r.cardio.type)} · ${r.cardio.minutes} min · Z${r.cardio.zone}</span>`:''}</div>
+      <div class="g2"><button class="btn primary" data-act="plPasteDo" data-v="replace">Sustituir los ejercicios</button><button class="btn" data-act="plPasteDo" data-v="add">Añadir al final</button></div>`
+      :d?'<span class="note warn slim">No encuentro ejercicios. Copia desde la columna Bloque (o desde la cabecera) hasta Observaciones.</span>':''}</div>`;
+  $('#modal').hidden=false;document.body.classList.add('modal-open');const ta=$('#pasteBox');if(!d)ta.focus()}
 // Empezar un entrenamiento programado
 async function startPlan(pl){const p=prof(pl.userId);if(!p){toast('No se encuentra el perfil de este entrenamiento');return}
   if(pl.kind==='hr'){if(S.rec){toast('Ya hay una sesión grabándose');return}S.form={type:pl.hr?.type||pl.title,planId:pl.id};go('pre',p.id,{keepForm:true});return}
@@ -2790,6 +2855,7 @@ $('#app').addEventListener('input',e=>{if(S.view!=='plan'||isClient())return;con
   else return;
   savePlanSoon(pl);const t=$('#plTot');if(t)t.textContent=planSummary(pl);const pp=$('#plPerio');if(pp)pp.innerHTML=perioPlanHTML(pl);
   const cv=$('#plCtxVol');if(cv)cv.innerHTML=planCtxVol(pl);const ca=$('#plCtxAcwr');if(ca)ca.innerHTML=planCtxAcwr(pl)});
+document.addEventListener('input',e=>{if(e.target.id==='pasteBox'){S.pasteTxt=e.target.value;clearTimeout(S.pasteT);S.pasteT=setTimeout(()=>{const pos=e.target.selectionStart;openPlanPaste();const t=$('#pasteBox');if(t){t.focus();t.selectionStart=t.selectionEnd=pos}},250)}});
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('pl-ctx'))try{lsSet('plCtx',e.target.open?'1':'0')}catch(x){}},true);
 $('#app').addEventListener('change',e=>{if(S.view!=='plan'||isClient())return;const pl=planById(S.arg),el=e.target;if(!pl)return;
   if(el.dataset.pk==='unilateral'){pl.exercises[+el.dataset.pe].unilateral=el.checked;savePlan(pl).then(rerenderKeepFocus)}
@@ -3315,6 +3381,13 @@ const A={
     await savePlan(pl);const y=scrollY;render();scrollTo(0,y)},
   plSend(){sendPlan(planById(S.arg))},
   plExcel(){const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
+  plPaste(){S.pasteTxt='';openPlanPaste()},
+  plPastePeso(_,b){lsSet('pastePeso',b.dataset.v);openPlanPaste()},
+  async plPasteDo(_,b){const pl=planById(S.arg);if(!pl)return;const r=parseExcelPaste(S.pasteTxt,+(lsGet('pastePeso')||0));if(!r.exs.length&&!r.cardio)return;
+    const vacio=(pl.exercises||[]).every(e=>!normTxt(e.name));
+    pl.exercises=b.dataset.v==='replace'||vacio?r.exs:[...(pl.exercises||[]).filter(e=>normTxt(e.name)),...r.exs];
+    if(r.cardio)pl.cardio=r.cardio;if(r.titulo&&(!pl.title||/^(fuerza|entreno|sesi[oó]n)/i.test(pl.title)))pl.title=r.titulo;
+    await savePlan(pl);closeModal();render();toast(`${r.exs.length} ejercicio${r.exs.length===1?'':'s'} pegado${r.exs.length===1?'':'s'}`)},
   plXlsModo(_,b){lsSet('xlsModo',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
   async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
     try{await navigator.clipboard.writeText(tsv);toast('Copiado: pégalo en la primera celda de Bloque de esa sesión')}catch(e){toast('No se pudo copiar: selecciona la tabla y cópiala a mano')}},
