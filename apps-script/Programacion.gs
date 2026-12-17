@@ -191,6 +191,7 @@ function publish_(prog, tz, now) {
   const estados = {};
   const ids = {};
   const stats = { published: 0, same: 0, deleted: 0, errors: 0 };
+  const refKeys = {};   // «deportista|fecha|sesión» -> id del plan que la hoja usa para esa sesión
   const setAll = function (g, txt, id) {
     g.rows.forEach(function (r) { estados[r.row] = txt; ids[r.row] = id === undefined ? r.id : id; });
   };
@@ -266,6 +267,7 @@ function publish_(prog, tz, now) {
     }
     if (!id) { const app = planDeApp(cid, g.fecha, g.sesion); if (app) { id = app.id; old = app; } }
     if (!id || (meta.plans[id] && !old)) id = newPlanId_(meta.plans);   // id nuevo, o el antiguo estaba borrado
+    refKeys[cid + '|' + g.fecha + '|' + norm_(g.sesion)] = id;
     const existing = existingOf(old);
     const built = buildPlan_(g, id, cid, existing, now);
     if (!built.ok) { setAll(g, 'Error: ' + built.error); stats.errors++; return; }
@@ -325,6 +327,24 @@ function publish_(prog, tz, now) {
     const pm = meta.plans[sid.slice(1)];
     if (!pm || pm.deleted) { if (!meta.strength[sid].deleted) { quitarSesionDe(sid.slice(1)); stats.deleted++; } }
   });
+
+  // 4) Copias repetidas: planes que salieron de la hoja, cuya fila ya no está, y que son la misma sesión (deportista,
+  //    día y nombre) que otra que sí está en la hoja. Quedaron al cambiar el enlace o al reimportar: se quitan, con su sesión.
+  const enHoja = {};
+  rows.forEach(function (r) { if (r.id) enHoja[r.id] = true; });
+  Object.keys(ids).forEach(function (k) { if (ids[k]) enHoja[ids[k]] = true; });
+  const sueltos = Object.keys(meta.plans).map(function (k) { return meta.plans[k]; })
+    .filter(function (m) { return !m.deleted && !enHoja[m.id]; });
+  if (sueltos.length) {
+    readRaws_(sueltos).forEach(function (raw, i) {
+      let d = null;
+      try { d = JSON.parse(raw); } catch (e) { d = null; }
+      const m = sueltos[i];
+      if (!d || d.src !== 'hoja') return;
+      const otro = refKeys[m.userId + '|' + d.date + '|' + norm_(d.title)];
+      if (otro && otro !== m.id) { tombstone(m); stats.deleted++; }
+    });
+  }
 
   clock.save();
   writer.flush();

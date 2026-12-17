@@ -395,6 +395,24 @@ test('Sesión programada en la app y copiada al Excel: no se duplica al publicar
   eq(live(api).filter(p => p.data.date === '2027-03-11').length, 1, 'las demás sesiones, normal');
 });
 
+test('Copias repetidas de la hoja (fila perdida): Publicar las quita, con su sesión', () => {
+  const { ss, api } = load();
+  ss.sheets.deportistas.data.push(['d1', 'DG']);
+  setProg(ss, [{ apodo: 'DG', fecha: D('2026-10-05'), sesion: 'Fullbody 1', tipo: 'Fuerza', ejercicio: 'Sentadilla', series: 3, reps: 5, kg: 80 }]);
+  api.publicarProgramacion();
+  const id1 = col(ss, 'id')[0];
+  // Se reimporta desde otro enlace sin id (antes de los arreglos): la fila nueva crea otro plan y el primero queda suelto
+  ss.sheets.programacion.data[1][COLS.indexOf('id')] = '';
+  ss.sheets.programacion.data[1][COLS.indexOf('sesion')] = 'fullbody 1';
+  api.publicarProgramacion();
+  const vivos = live(api).filter(p => p.data.date === '2026-10-05');
+  eq(vivos.length, 1, 'queda un solo plan ese día');
+  ok(vivos[0].id !== id1, 'el que sigue en la hoja');
+  const ses = JSON.parse(api.doPost({ postData: { contents: JSON.stringify({ token: 'COACH', action: 'pull', since: 0 }) } })).records
+    .filter(r => r.store === 'strength' && !r.deleted);
+  eq(ses.map(r => r.id), ['x' + vivos[0].id], 'y una sola sesión hecha');
+});
+
 test('Batería de ejercicios: solo el entrenador, y solo si la app la pide', () => {
   const { api } = load();
   const call = p => JSON.parse(api.doPost({ postData: { contents: JSON.stringify(p) } }));
