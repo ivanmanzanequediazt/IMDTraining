@@ -2727,7 +2727,7 @@ V.plan=()=>{const pl=planById(S.arg);if(!pl)return'';const p=prof(pl.userId),cl=
   // Acciones
   if(done)h+=`<div class="note info slim">${ic('info')}<span class="hint">Hecho ${pl.doneAt?fmtDT(pl.doneAt):''}.${doneSes?'':' La sesión llegará cuando el deportista te envíe sus datos.'}</span></div>${doneSes?`<button class="btn wide" data-act="plOpenDone">Ver la sesión realizada</button>`:''}`;
   if(cl){if(!done)h+=`<button class="btn primary wide big-btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}${pl.status==='inprogress'?'Continuar entrenamiento':'Empezar entrenamiento'}</button>`}
-  else h+=`${pl.kind!=='hr'?`<button class="btn wide" data-act="plExcel">${ic('copy','sm')}Copiar para el Excel</button>`:''}<div class="plan-actions"><button class="btn primary" data-act="plSend">${ic('send')}Enviar a ${esc(p?.name||'deportista')}</button>${done?'':`<button class="btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}Hacerlo ahora (presencial)</button>`}</div>
+  else h+=`${pl.kind!=='hr'&&!done&&pl.date&&pl.date<todayStr()?`<button class="btn primary wide" data-act="plDoneNow">${ic('save','sm')}Guardar como hecha (con lo programado)</button>`:''}${pl.kind!=='hr'?`<button class="btn wide" data-act="plExcel">${ic('copy','sm')}Copiar para el Excel</button>`:''}<div class="plan-actions"><button class="btn primary" data-act="plSend">${ic('send')}Enviar a ${esc(p?.name||'deportista')}</button>${done?'':`<button class="btn" data-act="plStart">${ic(pl.kind==='hr'?'heart':'dumbbell')}Hacerlo ahora (presencial)</button>`}</div>
     ${pl.sentAt?`<span class="hint">Enviado ${ago(pl.sentAt)}. Si lo cambias, vuelve a enviarlo.</span>`:''}
     ${info('Pulsa «Enviar» y elige WhatsApp. Tu deportista abre el archivo con IMDTraining (compartiéndolo a la app o con «Abrir entrenamiento recibido» en el menú) y le aparecerá en su resumen. Al hacerlo, la sesión se rellena con lo programado y solo tiene que anotar lo que cambie y el RPE. Cuando te envíe sus datos, este entrenamiento se marcará como hecho.<br><br>«Hacerlo ahora» es para cuando lo entrenas tú en persona: lo registras en tu móvil y al terminar puedes enviarle la sesión.','Cómo funciona')}`;
   h+=`<details class="card danger-zone"><summary>Borrar entrenamiento programado</summary><button class="btn danger wide" data-act="plDel">Borrar</button></details>`;
@@ -2788,7 +2788,9 @@ function tsvRows(t){t=String(t||'').replace(/\r\n?/g,'\n');const out=[];let row=
 function parseExcelPaste(txt,pesoIdx){
   const lines=tsvRows(txt);
   let col=null,titulo='',hi=-1;const pesos=[];
-  lines.forEach((r,i)=>{r.forEach((c,j)=>{const k=xNorm(c);if(k==='nombre'||k==='nombre:'){const v=r.slice(j+1).find(x=>x);if(v&&!titulo)titulo=v}});
+  let rpePost=null;
+  lines.forEach((r,i)=>{r.forEach((c,j)=>{const k=xNorm(c);if(k==='nombre'||k==='nombre:'){const v=r.slice(j+1).find(x=>x);if(v&&!titulo)titulo=v}
+      if(/^rpe ?post/.test(k)&&rpePost==null){const v=r.slice(j+1).find(x=>x&&!/:\s*$/.test(x));const n=v!=null?xNum(v):null;if(n!=null&&n>=0&&n<=10)rpePost=n}});
     if(col)return;const ks=r.map(xNorm);if(!ks.some(k=>k==='ejercicio'||k==='ejercicios'))return;
     col={};hi=i;ks.forEach((k,j)=>{const z=k.replace(/ /g,'');if(z==='subloque'||z==='subbloque'||z==='superserie')col.sub=j;else if(z.startsWith('grupo'))col.grupo=j;else if(z==='bloque'||z==='parte')col.bloque=j;else if(z==='ejercicio'||z==='ejercicios')col.name=j;else if(z==='series')col.series=j;
       else if(z==='reps'||z==='repeticiones')col.reps=j;else if(z.startsWith('notarep'))col.nota=j;else if(z==='rpe')col.rpe=j;else if(z==='unilateral')col.uni=j;
@@ -2832,7 +2834,7 @@ function parseExcelPaste(txt,pesoIdx){
     const n=j-i+1;if(n>1)for(let k=i;k<=j;k++){const e=exs[subs[k][0]];const t=n===2?'biserie':n===3?'triserie':'circuito';if(!/(biserie|triserie|circuito)/.test(e.variant||''))e.variant=[t,e.variant].filter(x=>x).join(' · ')}
     i=j+1}
   if(sinNombre)avisos.push(`${sinNombre} fila${sinNombre===1?'':'s'} con series pero sin ejercicio (no se ha${sinNombre===1?'':'n'} pegado)`);
-  return {exs,titulo,cardio,pesos:pesos.map(x=>x.l||'Peso'),avisos}}
+  return {exs,titulo,cardio,rpePost,pesos:pesos.map(x=>x.l||'Peso'),avisos}}
 function openPlanPaste(){S.modalKind='plpaste';const pl=planById(S.arg);if(!pl)return;const d=S.pasteTxt||'',pi=+(lsGet('pastePeso')||0),r=parseExcelPaste(d,pi);
   const act=r.exs.filter(e=>e.act),main=r.exs.filter(e=>!e.act);
   const li=e=>`<li><b>${esc(e.name)}</b>${e.variant?` <span class="muted">· ${esc(e.variant)}</span>`:''} <span class="hint num">${e.sets.length}×${e.sets[0]?.reps??'—'}${e.sets[0]?.kg?' · '+fmtKg(e.sets[0].kg)+' kg':''}${e.plyo?' · pliometría':''}${e.unilateral?' · unilateral':''}${e.note?' · '+esc(e.note):''}</span></li>`;
@@ -2844,13 +2846,17 @@ function openPlanPaste(){S.modalKind='plpaste';const pl=planById(S.arg);if(!pl)r
     ${r.exs.length||r.cardio?`<div class="paste-prev">${r.titulo?`<span class="lbl">Nombre: ${esc(r.titulo)}</span>`:''}
       ${act.length?`<span class="lbl">Activación</span><ul>${act.map(li).join('')}</ul>`:''}${main.length?`<span class="lbl">Parte principal</span><ul>${main.map(li).join('')}</ul>`:''}
       ${r.cardio?`<span class="lbl">Aeróbico post-sesión</span><span class="hint">${esc(r.cardio.type)} · ${r.cardio.minutes} min · Z${r.cardio.zone}</span>`:''}</div>
-      <div class="g2"><button class="btn primary" data-act="plPasteDo" data-v="replace">Sustituir los ejercicios</button><button class="btn" data-act="plPasteDo" data-v="add">Añadir al final</button></div>`
+      ${pl.date&&pl.date<todayStr()?`<div class="note info slim"><span class="hint">Es del <b>${fmtDate(new Date(pl.date+'T12:00:00').getTime())}</b>, un día que ya ha pasado: guárdala como <b>sesión hecha</b> con lo que pone el Excel.</span></div>
+        <div class="g2"><div class="field"><label for="pDur">Duración (min)</label><input id="pDur" type="number" inputmode="numeric" min="1" max="600" value="${lsGet('pasteDur')||60}"></div>
+        <div class="field"><label for="pRpe">RPE de la sesión</label><select id="pRpe">${rpeOpts(r.rpePost??8)}</select></div></div>
+        <button class="btn primary wide" data-act="plPasteDo" data-v="done">${ic('save','sm')}Guardar como sesión hecha</button>
+        <div class="g2"><button class="btn" data-act="plPasteDo" data-v="replace">Solo programarla</button><button class="btn" data-act="plPasteDo" data-v="add">Añadir al final</button></div>`
+      :`<div class="g2"><button class="btn primary" data-act="plPasteDo" data-v="replace">Sustituir los ejercicios</button><button class="btn" data-act="plPasteDo" data-v="add">Añadir al final</button></div>`}`
       :d?'<span class="note warn slim">No encuentro ejercicios. Copia desde la columna Bloque (o desde la cabecera) hasta Observaciones.</span>':''}</div>`;
   $('#modal').hidden=false;document.body.classList.add('modal-open');const ta=$('#pasteBox');if(!d)ta.focus()}
 // Empezar un entrenamiento programado
-async function startPlan(pl){const p=prof(pl.userId);if(!p){toast('No se encuentra el perfil de este entrenamiento');return}
-  if(pl.kind==='hr'){if(S.rec){toast('Ya hay una sesión grabándose');return}S.form={type:pl.hr?.type||pl.title,planId:pl.id};go('pre',p.id,{keepForm:true});return}
-  const cur=pl.doneId&&stById(pl.doneId);if(pl.status==='inprogress'&&cur&&cur.status==='open'){go('strength',cur.id);return}
+// Ejercicios de un plan en formato de sesión. hecha=true: tal cual se programaron (series con su RPE, activación marcada)
+function planExercisesToSes(pl,p,hecha){
   const ex=(pl.exercises||[]).filter(e=>normTxt(e.name)).map(e=>e.act?{name:e.name.trim(),variant:(e.variant||'').trim(),act:true,done:false,plan:(e.sets||[]).map(x=>({reps:x.reps??null,kg:x.kg??null})),sets:[]}:e.plyo?{name:e.name.trim(),variant:(e.variant||'').trim(),unilateral:!!e.unilateral,plyo:true,plyoAuto:false,...(e.plyoKg?{plyoKg:true}:{}),
     plan:e.sets.map(x=>({reps:x.reps??null,int:x.int??null,kg:e.plyoKg?x.kg??null:null,rpe:x.rpe??null,rir:x.rir??null})),
     sets:e.unilateral?e.sets.flatMap(x=>[{side:'I',reps:x.reps??null,int:x.int??null,kg:e.plyoKg?x.kg??null:null,rpe:null},{side:'D',reps:x.reps??null,int:x.int??null,kg:e.plyoKg?x.kg??null:null,rpe:null}]):e.sets.map(x=>({reps:x.reps??null,int:x.int??null,kg:e.plyoKg?x.kg??null:null,rpe:null}))}:({name:e.name.trim(),variant:(e.variant||'').trim(),unilateral:!!e.unilateral,
@@ -2858,6 +2864,18 @@ async function startPlan(pl){const p=prof(pl.userId);if(!p){toast('No se encuent
     sets:e.unilateral?e.sets.flatMap(x=>{const k=planKg(p.id,e,x);return [{side:'I',reps:x.reps??null,kg:k,rpe:null},{side:'D',reps:x.reps??null,kg:k,rpe:null}]}):e.sets.map(x=>({reps:x.reps??null,kg:planKg(p.id,e,x),rpe:null}))}));
   (pl.exercises||[]).filter(e=>normTxt(e.name)).forEach((e,i)=>{if(e.how&&ex[i])ex[i].how=e.how;if((e.note||'').trim()&&ex[i])ex[i].note=e.note.trim()});
   ex.sort((a,b)=>(b.act?1:0)-(a.act?1:0));
+  if(hecha)for(const e of ex){if(e.act){e.done=true;continue}(e.sets||[]).forEach((x,k)=>{const src=e.plan?.[e.unilateral?Math.floor(k/2):k];if(src&&x.rpe==null)x.rpe=src.rpe??null;if(src&&x.rir==null&&src.rir!=null)x.rir=src.rir})}
+  return ex}
+// Plan de un día pasado -> sesión hecha con lo programado (sin pasar por «Empezar»)
+async function planToDone(pl,{dur=60,rpe=8}={}){const p=prof(pl.userId);if(!p||pl.kind==='hr')return null;
+  const ex=planExercisesToSes(pl,p,true),t=new Date((pl.date||todayStr())+'T12:00:00').getTime();
+  const st={id:uid(),userId:p.id,kind:'strength',type:pl.title||'Fuerza',startTime:t,endTime:t+dur*60000,durationMin:dur,rpePre:null,rpePost:rpe,rpePostTime:rpe!=null?t:null,notes:pl.notes||'',status:'done',planId:pl.id,
+    ...(pl.cardio?{cardio:JSON.parse(JSON.stringify(pl.cardio))}:{}),exercises:ex.length?ex:[{name:'',sets:[]}]};
+  await saveSt(st);pl.status='done';pl.doneId=st.id;pl.doneAt=t;await savePlan(pl);return st}
+async function startPlan(pl){const p=prof(pl.userId);if(!p){toast('No se encuentra el perfil de este entrenamiento');return}
+  if(pl.kind==='hr'){if(S.rec){toast('Ya hay una sesión grabándose');return}S.form={type:pl.hr?.type||pl.title,planId:pl.id};go('pre',p.id,{keepForm:true});return}
+  const cur=pl.doneId&&stById(pl.doneId);if(pl.status==='inprogress'&&cur&&cur.status==='open'){go('strength',cur.id);return}
+  const ex=planExercisesToSes(pl,p,false);
   const st={id:uid(),userId:p.id,kind:'strength',type:pl.title||'Fuerza',startTime:Date.now(),endTime:null,durationMin:null,rpePre:null,rpePost:null,rpePostTime:null,notes:'',status:'open',planId:pl.id,...(pl.cardio?{cardio:JSON.parse(JSON.stringify(pl.cardio))}:{}),
     exercises:ex.length?ex:[{name:'',sets:[{reps:null,kg:null,rpe:null}]}]};
   await saveSt(st);pl.status='inprogress';pl.doneId=st.id;await savePlan(pl);go('strength',st.id);toast('Sesión preparada: anota solo lo que cambie y el RPE de cada serie')}
@@ -3408,13 +3426,16 @@ const A={
   async plPasteDo(_,b){const pl=planById(S.arg);if(!pl)return;const r=parseExcelPaste(S.pasteTxt,+(lsGet('pastePeso')||0));if(!r.exs.length&&!r.cardio)return;
     const vacio=(pl.exercises||[]).every(e=>!normTxt(e.name));
     pl.exercises=b.dataset.v==='replace'||vacio?r.exs:[...(pl.exercises||[]).filter(e=>normTxt(e.name)),...r.exs];
-    if(r.cardio)pl.cardio=r.cardio;if(r.titulo&&(!pl.title||/^(fuerza|entreno|sesi[oó]n)/i.test(pl.title)))pl.title=r.titulo;
+    if(r.cardio)pl.cardio=r.cardio;if(r.titulo&&(!pl.title||/^(fuerza|entren|sesi[oó]n)/i.test(pl.title)))pl.title=r.titulo;
+    if(b.dataset.v==='done'){const d=parseInt($('#pDur')?.value)||60,rv=$('#pRpe')?.value;lsSet('pasteDur',String(d));
+      const st=await planToDone(pl,{dur:d,rpe:rv===''||rv==null?null:+rv});closeModal();if(st){go('ssum',st.id);toast('Sesión guardada como hecha')}return}
     await savePlan(pl);closeModal();render();toast(`${r.exs.length} ejercicio${r.exs.length===1?'':'s'} pegado${r.exs.length===1?'':'s'}`)},
   plXlsModo(_,b){lsSet('xlsModo',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
   plXlsCentro(_,b){lsSet('xlsCentro',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
   async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c',lsGet('xlsCentro')!=='0').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
     try{await navigator.clipboard.writeText(tsv);toast('Copiado: pégalo en la primera celda de Bloque de esa sesión')}catch(e){toast('No se pudo copiar: selecciona la tabla y cópiala a mano')}},
   plStart(){startPlan(planById(S.arg))},
+  async plDoneNow(){const pl=planById(S.arg);if(!pl)return;const st=await planToDone(pl,{dur:+(lsGet('pasteDur')||60),rpe:8});if(st){go('ssum',st.id);toast('Guardada como hecha: corrige abajo la duración o el RPE si hace falta')}},
   plOpenDone(){const pl=planById(S.arg);if(stById(pl.doneId))go('ssum',pl.doneId);else go('summary',pl.doneId)},
   plDel(_,b){arm(b,'Pulsa otra vez para borrar',async()=>{const id=S.arg;await DB.del('plans',id);S.plans=S.plans.filter(x=>x.id!==id);back();toast('Entrenamiento borrado')})},
   toAthlete(_,b){sendToAthlete(b.dataset.k,b.dataset.id)},
