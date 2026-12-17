@@ -397,6 +397,10 @@ body.has-rest .wrap{padding-bottom:90px}
 .ctx-key i.m{background:var(--ink);width:2px!important}
 .ctx-acwr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}.ctx-acwr b{font:700 22px var(--display)}.ctx-acwr span{display:block;font-size:11.5px;color:var(--muted);line-height:1.2}
 .ctx-recs{display:flex;flex-direction:column;gap:7px}
+.pfold{margin-bottom:10px}.pfold>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;padding:8px 2px;font-size:15px}.pfold>summary::-webkit-details-marker{display:none}
+.pfold>summary::after{content:'▾';margin-left:auto;color:var(--muted)}.pfold:not([open])>summary::after{content:'▸'}.pfold>.pgrid{margin-top:4px}
+.dfold>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;padding:6px 8px;font:700 12px var(--body);letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.dfold>summary::-webkit-details-marker{display:none}.dfold>summary::before{content:'▾';margin-right:6px}.dfold:not([open])>summary::before{content:'▸'}.dfold>summary span:first-child{flex:1}
 #modal .modal-card.wide-m{max-width:760px;width:min(760px,96vw)}#pasteBox{font:13px/1.4 ui-monospace,monospace;white-space:pre;overflow:auto}.paste-prev{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.paste-prev ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}.xls-prev{overflow:auto;max-height:46vh;border:1px solid var(--line);border-radius:10px}.xls-prev table{border-collapse:collapse;font-size:12.5px;min-width:100%}.xls-prev th,.xls-prev td{border:1px solid var(--line);padding:5px 7px;text-align:left;white-space:nowrap}.xls-prev th{background:var(--bg);font-weight:700;position:sticky;top:0}.ctx-recs>div{display:flex;flex-direction:column}
 @media (min-width:1240px){
   #app.wide{max-width:1120px}
@@ -1647,6 +1651,13 @@ function alertsHTML(uid,noGlobal){let h=noGlobal?'':syncAlert()+backupNudge();co
   for(const s of S.strength.filter(s=>mine(s)&&s.status==='open'&&!stEmpty(s)))
     h+=`<button class="item" data-act="openStrength" data-id="${s.id}"><span class="grow"><span class="t">Fuerza en curso${isClient()?'':' · '+esc(prof(s.userId)?.name||'')}</span><br><span class="s">${esc(s.type)} · empezó ${ago(s.startTime)}</span></span><span class="tag str">Continuar</span></button>`;
   return h}
+// ===== Carpetas de clientes (p.folder: texto libre; se sincroniza entre tus aparatos) =====
+const folderList=()=>[...new Set(S.profiles.map(p=>(p.folder||'').trim()).filter(x=>x))].sort((a,b)=>a.localeCompare(b,'es'));
+// [[carpeta, perfiles]]; «» = sin carpeta, al final. Sin carpetas en uso: un solo grupo
+function byFolder(ps){const fs=folderList();if(!fs.length)return [['',ps]];
+  const out=fs.map(f=>[f,ps.filter(p=>(p.folder||'').trim()===f)]);const sin=ps.filter(p=>!(p.folder||'').trim());if(sin.length)out.push(['',sin]);return out}
+const folderOpen=(k,where)=>{try{return lsGet('fold:'+where+':'+k)!=='0'}catch(e){return true}};
+const folderOpts=()=>`<datalist id="folderList">${folderList().map(f=>`<option value="${esc(f)}">`).join('')}</datalist>`;
 function profileCard(p){const all=allOf(p.id),last=all[0],ser=acwrSeries(dailyLoads(loadItems(p.id)),lsGet('acwrMethod')==='ewma'?'ewma':'ra'),cur=ser[ser.length-1],st=acwrStatus(cur?.ratio),pend=all.some(s=>s.rpePost==null);
   return `<button class="pcard" data-act="openProfile" data-id="${p.id}"><span class="avatar">${esc(p.name.trim()[0]?.toUpperCase()||'?')}</span>
     <span class="grow"><span class="t">${esc(p.name)}${pend?'<i class="pdot" title="RPE pendiente"></i>':''}</span><span class="s">${last?'Última sesión '+ago(last.startTime):'Sin sesiones'}${p.remote&&!Sync.linked(p)&&p.lastImport&&Date.now()-p.lastImport>=7*864e5?` · <b class="warnTxt">sin datos hace ${Math.floor((Date.now()-p.lastImport)/864e5)} d</b>`:''}</span>
@@ -1657,7 +1668,10 @@ V.home=()=>{
   const ps=sortProfiles(S.profiles),srt=lsGet('pSort')||'az';
   h+=`<section class="sec"><div class="sec-h"><h2>Perfiles <span class="muted num">${ps.length||''}</span></h2><button class="btn small" data-act="newProfile">${ic('plus')}Nuevo</button></div>`;
   if(ps.length>1)h+=`<div class="chips-f" role="radiogroup" aria-label="Ordenar perfiles"><span class="lbl" style="align-self:center;margin-right:2px">Ordenar</span>${[['az','A–Z'],['recent','Actividad reciente']].map(([k,l])=>`<button type="button" role="radio" aria-checked="${srt===k}" class="fchip ${srt===k?'on':''}" data-act="pSort" data-v="${k}">${l}</button>`).join('')}</div>`;
-  h+=ps.length?`<div class="pgrid">${ps.map(profileCard).join('')}</div>`:`<div class="empty">Crea un perfil por cada persona que entrenes. Cada uno guarda sus zonas, sesiones y test.</div>`;
+  const grp=byFolder(ps);
+  h+=ps.length?(grp.length===1&&!grp[0][0]?`<div class="pgrid">${ps.map(profileCard).join('')}</div>`
+    :grp.map(([f,l])=>`<details class="pfold" data-fold="${esc(f)}" data-where="home"${folderOpen(f,'home')?' open':''}><summary>${ic('list','sm')}<b>${f?esc(f):'Sin carpeta'}</b><span class="muted num">${l.length}</span></summary><div class="pgrid">${l.map(profileCard).join('')}</div></details>`).join(''))
+    :`<div class="empty">Crea un perfil por cada persona que entrenes. Cada uno guarda sus zonas, sesiones y test.</div>`;
   h+=`</section><section class="sec"><h3>Clientes</h3>${lsGet('coachToken')?`<div class="row" style="align-items:center;margin-bottom:8px"><span class="hint grow">Hoja de Google: ${lsGet('syncError')==='token'?'<b class="warnTxt">sincronización parada</b>':Sync.status()}</span><button class="btn small" data-act="syncNow">Actualizar</button></div>`:''}<div class="actions">
     <button class="action" data-act="invite">${ic('userPlus')}<b>Invitar</b><span>Envía el enlace</span></button>
     <button class="action" data-act="import">${ic('download')}<b>Importar</b><span>Datos recibidos</span></button></div>
@@ -1675,6 +1689,7 @@ V.edit=()=>{
   <div class="card">
     <div class="field"><label for="fname">Nombre</label><input id="fname" value="${esc(f.name)}" autocomplete="off" required></div>
     <div class="field"><label for="fbirth">Fecha de nacimiento</label><input id="fbirth" type="date" value="${esc(f.birthDate)}"></div>
+    ${isClient()?'':`<div class="field"><label for="ffolder">Carpeta</label><input id="ffolder" list="folderList" value="${esc(f.folder||'')}" placeholder="Sin carpeta (p. ej. I-Salud mañanas)" autocomplete="off">${folderOpts()}<span class="hint">Para agrupar a tus clientes. Escribe una nueva o elige una que ya tengas.</span></div>`}
     <div class="g2">
       <div class="field"><label for="fmax">FC máxima</label><input id="fmax" type="number" inputmode="numeric" value="${f.hrMax}" placeholder="ppm"><span class="hint" id="estHint">${f.hrMaxEstimated?'Estimada con Tanaka (208 − 0,7 × edad). Cámbiala si tienes un valor medido.':'Valor medido o de una prueba.'}</span><button type="button" class="link" data-act="estimate">Estimar con la edad</button></div>
       <div class="field"><label for="fweight">Peso (kg)</label><input id="fweight" type="number" inputmode="decimal" step="0.1" value="${f.weight??''}" placeholder="kg"><span class="hint">Se usa como valor inicial en los test.</span></div>
@@ -1698,7 +1713,7 @@ V.edit=()=>{
 };
 function readForm(){
   const f=S.form.p;
-  f.name=$('#fname').value.trim();f.birthDate=$('#fbirth').value;
+  f.name=$('#fname').value.trim();f.birthDate=$('#fbirth').value;if($('#ffolder'))f.folder=$('#ffolder').value.trim();
   f.hrMax=parseInt($('#fmax').value)||'';f.weight=parseFloat($('#fweight').value)||'';f.hrRest=parseInt($('#frest').value)||'';
   f.percents=[0,1,2,3,4].map(i=>parseFloat($('#pc'+i).value));
   f.manual=[0,1,2,3,4].map(i=>parseInt($('#mz'+i).value));
@@ -1866,6 +1881,7 @@ V.profile=()=>{
     h+=`<div class="card"><div class="prof-head"><span class="avatar lg">${esc(p.name.trim()[0]?.toUpperCase()||'?')}</span><div class="grow"><b class="pname">${esc(p.name)}</b><span class="hint">${a!=null?a+' años':''}${p.weight?' · '+fmtKg(p.weight)+' kg':''}${p.remote?' · cliente':''}</span></div><button class="btn small" data-act="editProfile">Editar</button></div>
       <div class="stats">${stat(p.hrMax+(p.hrMaxEstimated?'*':''),'FC máx')}${stat(p.hrRest||'—','FC reposo')}${stat(methodName(p),'Zonas')}</div>
       ${p.hrMaxEstimated?'<span class="hint">* FC máxima estimada con la fórmula de Tanaka. Si la mides, cámbiala en Editar.</span>':''}</div>
+    ${isClient()?'':`<div class="card"><div class="field"><label for="pFolder">Carpeta</label><div class="row"><input id="pFolder" class="grow" list="folderList" value="${esc(p.folder||'')}" placeholder="Sin carpeta" autocomplete="off"><button class="btn small" data-act="pFolderSave" data-id="${p.id}">Guardar</button></div>${folderOpts()}<span class="hint">Escribe una carpeta nueva o elige una que ya tengas. Vacío = sin carpeta.</span></div></div>`}
     <div class="card"><span class="lbl">Zonas de frecuencia cardíaca</span>${zoneTable(lim,p.hrMax)}</div>
     ${isClient()?'':shareCard(p)}
     ${isClient()||p.example?'':p.id===meId()?`<div class="card"><span class="lbl">Tu perfil</span><span class="hint">Es el perfil que usas como deportista. Cambia entre entrenador y tu perfil con el botón «Yo» de arriba.</span><div class="row"><button class="btn small primary" data-act="goMe">${ic('user','sm')}Abrir como deportista</button><button class="btn small" data-act="meUnset">Dejar de usarlo como mío</button></div></div>`
@@ -2896,6 +2912,7 @@ $('#app').addEventListener('input',e=>{if(S.view!=='plan'||isClient())return;con
   savePlanSoon(pl);const t=$('#plTot');if(t)t.textContent=planSummary(pl);const pp=$('#plPerio');if(pp)pp.innerHTML=perioPlanHTML(pl);
   const cv=$('#plCtxVol');if(cv)cv.innerHTML=planCtxVol(pl);const ca=$('#plCtxAcwr');if(ca)ca.innerHTML=planCtxAcwr(pl)});
 document.addEventListener('input',e=>{if(e.target.id==='pasteBox'){S.pasteTxt=e.target.value;clearTimeout(S.pasteT);S.pasteT=setTimeout(()=>{const pos=e.target.selectionStart;openPlanPaste();const t=$('#pasteBox');if(t){t.focus();t.selectionStart=t.selectionEnd=pos}},250)}});
+document.addEventListener('toggle',e=>{const fd=e.target.dataset?.where;if(fd&&e.target.dataset.fold!=null)try{lsSet('fold:'+fd+':'+e.target.dataset.fold,e.target.open?'1':'0')}catch(x){}},true);
 document.addEventListener('toggle',e=>{if(e.target.classList?.contains('pl-ctx'))try{lsSet('plCtx',e.target.open?'1':'0')}catch(x){}},true);
 $('#app').addEventListener('change',e=>{if(S.view!=='plan'||isClient())return;const pl=planById(S.arg),el=e.target;if(!pl)return;
   if(el.dataset.pk==='unilateral'){pl.exercises[+el.dataset.pe].unilateral=el.checked;savePlan(pl).then(rerenderKeepFocus)}
@@ -3269,9 +3286,12 @@ function renderDrawer(){
   if(!mb.hidden){mb.innerHTML=cl?`${ic('list','sm')}<span>Entrenador</span>`:me?`<span class="avatar">${esc(me.name.trim()[0]?.toUpperCase()||'?')}</span><span>Yo</span>`:`${ic('user','sm')}<span>Yo</span>`;mb.setAttribute('aria-label',cl?'Cambiar a modo entrenador':'Ir a mi perfil')}
   S.chipCompact=!mb.hidden&&(!['pre','live','test','recov'].includes(S.view)||(S.view==='test'&&innerWidth<420));$('#chip').classList.toggle('compact',S.chipCompact);$('#dTests').classList.toggle('on',S.view==='tests'||S.view==='test');
   const ps=sortProfiles(S.profiles);
-  $('#dList').innerHTML=ps.length?ps.map(p=>{const ss=allOf(p.id),last=ss[0],pend=ss.some(s=>s.rpePost==null);
-    return `<button class="d-item${p.id===act?' on':''}" data-d="profile" data-id="${p.id}"${p.id===act?' aria-current="page"':''}><span class="avatar">${esc(p.name.trim()[0]?.toUpperCase()||'?')}</span><span class="grow"><span class="t">${esc(p.name)}${p.id===meId()?' <span class="tag up">Tú</span>':''}${S.rec?.userId===p.id?' · grabando':''}</span><span class="s">${last?'Última: '+fmtDate(last.startTime):'Sin sesiones'} · ${ss.length} ses.</span></span>${pend?'<span class="d-pend" title="RPE post pendiente"></span>':''}</button>`}).join('')
-    :`<p class="hint" style="margin:0;padding:0 8px">Todavía no hay perfiles.</p>`;
+  const dItem=p=>{const ss=allOf(p.id),last=ss[0],pend=ss.some(s=>s.rpePost==null);
+    return `<button class="d-item${p.id===act?' on':''}" data-d="profile" data-id="${p.id}"${p.id===act?' aria-current="page"':''}><span class="avatar">${esc(p.name.trim()[0]?.toUpperCase()||'?')}</span><span class="grow"><span class="t">${esc(p.name)}${p.id===meId()?' <span class="tag up">Tú</span>':''}${S.rec?.userId===p.id?' · grabando':''}</span><span class="s">${last?'Última: '+fmtDate(last.startTime):'Sin sesiones'} · ${ss.length} ses.</span></span>${pend?'<span class="d-pend" title="RPE post pendiente"></span>':''}</button>`};
+  const dg=byFolder(ps);
+  $('#dList').innerHTML=!ps.length?`<p class="hint" style="margin:0;padding:0 8px">Todavía no hay perfiles.</p>`
+    :dg.length===1&&!dg[0][0]?ps.map(dItem).join('')
+    :dg.map(([f,l])=>`<details class="dfold" data-fold="${esc(f)}" data-where="drawer"${folderOpen(f,'drawer')||l.some(p=>p.id===act)?' open':''}><summary><span>${f?esc(f):'Sin carpeta'}</span><span class="muted num">${l.length}</span></summary>${l.map(dItem).join('')}</details>`).join('');
 }
 function navFromDrawer(fn){
   if(S.rec&&S.view==='live'){toast('Termina o pausa la sesión antes de salir de ella');return}
@@ -3435,6 +3455,7 @@ const A={
   async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c',lsGet('xlsCentro')!=='0').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
     try{await navigator.clipboard.writeText(tsv);toast('Copiado: pégalo en la primera celda de Bloque de esa sesión')}catch(e){toast('No se pudo copiar: selecciona la tabla y cópiala a mano')}},
   plStart(){startPlan(planById(S.arg))},
+  async pFolderSave(_,b){const p=prof(b.dataset.id);if(!p)return;p.folder=($('#pFolder').value||'').trim();await DB.put('profiles',p);render();renderDrawer();toast(p.folder?'Guardado en «'+p.folder+'»':'Sin carpeta')},
   async plDoneNow(){const pl=planById(S.arg);if(!pl)return;const st=await planToDone(pl,{dur:+(lsGet('pasteDur')||60),rpe:8});if(st){go('ssum',st.id);toast('Guardada como hecha: corrige abajo la duración o el RPE si hace falta')}},
   plOpenDone(){const pl=planById(S.arg);if(stById(pl.doneId))go('ssum',pl.doneId);else go('summary',pl.doneId)},
   plDel(_,b){arm(b,'Pulsa otra vez para borrar',async()=>{const id=S.arg;await DB.del('plans',id);S.plans=S.plans.filter(x=>x.id!==id);back();toast('Entrenamiento borrado')})},
@@ -3838,7 +3859,7 @@ async function seedExample(){
 // que han añadido otros. Gana la edición más reciente (updatedAt). En la hoja no van nombres: cada perfil es su cloudId.
 // Especificación: PLAN_SINCRONIZACION_GOOGLE_SHEETS.md (secciones 4 y 5) y apps-script/Code.gs
 const SHEET_API='https://script.google.com/macros/s/AKfycbxy4mMRa0K59b-3UHNzsiN0funLIPYL8WCfgPszntlwHfKCZ86p31DR44diLnPTUst_/exec';
-const PROFILE_FIELDS=['hrMax','hrMaxEstimated','hrRest','weight','method','percents','manual']; // lo único del perfil que sube
+const PROFILE_FIELDS=['hrMax','hrMaxEstimated','hrRest','weight','method','percents','manual','folder']; // lo único del perfil que sube
 const LOCAL_ONLY=['dirty','updatedAt','deleted','author','serverAt','synced'];
 class SyncNetworkError extends Error{}
 class SyncTokenError extends Error{}
