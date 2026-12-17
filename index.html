@@ -2739,23 +2739,28 @@ function planActHTML(pl){const a=(pl.exercises||[]).map((e,oi)=>[e,oi]).filter((
 // Columnas: Bloque · Ejercicio · Series · Reps · Nota reps · Peso (kg) [o Peso O · Peso S] · RPE · Unilateral · Observaciones.
 // Las series iguales seguidas van en una fila; si cambian (pirámide), una fila por cada tramo. Al importar el Excel vuelve igual.
 const INT_RPE={1:3,2:5,3:8};  // el importador saca la intensidad de la pliometría del RPE (< 4 baja, 4-6 media, > 6 alta)
-function planExcelRows(pl,modo){let lastB='';const out=[];
+function planExcelRows(pl,modo,centro){let lastB='',sub=0,prevVar='',lastBprev='';const out=[];
+  const grupo=e=>{try{const m=musclesOf(e)||{};return MG.filter(([g])=>m[g]==='p').map(([,l])=>l).join(', ')}catch(x){return ''}};
+  const put=(row,e,subN)=>centro?[row[0],subN,row[1],e.act?'':grupo(e),...row.slice(2)]:row;
   for(const e of pl.exercises||[]){if(!normTxt(e.name))continue;
     const b=e.act?'Activación':e.plyo?'Pliometría':'Fuerza';const bl=b!==lastB?b:'';lastB=b;
     const pesoCols=kg=>modo==='o'?[kg,'']:modo==='s'?['',kg]:[kg];
     const obsBase=[e.note||''];if(e.load==='pct')obsBase.push('%1RM');
-    if(e.act&&!(e.sets||[]).some(x=>x.reps||x.kg)){out.push([bl,e.name,'','',e.variant||'',...pesoCols(''),'','',obsBase.filter(x=>x).join(' · ')]);continue}
+    const subN=e.act?'':String(/(biserie|triserie|circuito)/.test(e.variant||'')&&out.length&&/(biserie|triserie|circuito)/.test(prevVar)&&b===lastBprev?sub:++sub);prevVar=e.variant||'';lastBprev=b;
+    if(e.act&&!(e.sets||[]).some(x=>x.reps||x.kg)){out.push(put([bl,e.name,'','',e.variant||'',...pesoCols(''),'','',obsBase.filter(x=>x).join(' · ')],e,subN));continue}
     const grupos=[];for(const x of e.sets||[]){const k=[x.reps??'',x.kg??'',x.pct??'',x.rpe??'',x.rir??'',x.int??''].join('|');const g=grupos[grupos.length-1];if(g&&g.k===k)g.n++;else grupos.push({k,n:1,x})}
     grupos.forEach((g,i)=>{const x=g.x,obs=[...obsBase];if(x.rir!=null&&x.rir!=='')obs.push('RIR '+x.rir);if(e.load==='pct'&&x.pct)obs.push(x.pct+' %');
       const rpe=x.rpe!=null&&x.rpe!==''?x.rpe:e.plyo&&x.int?INT_RPE[x.int]:'';
       const kg=e.plyo&&!e.plyoKg?'':(x.kg??'');
-      out.push([i?'':bl,e.name,g.n,x.reps??'',e.variant||'',...pesoCols(kg===''?'':String(kg).replace('.',',')),String(rpe).replace('.',','),e.unilateral?'Sí':'',i?'':[...new Set(obs.filter(y=>y))].join(' · ')])})}
+      out.push(put([i?'':bl,e.name,g.n,x.reps??'',e.variant||'',...pesoCols(kg===''?'':String(kg).replace('.',',')),String(rpe).replace('.',','),e.unilateral?'Sí':'',i?'':[...new Set(obs.filter(y=>y))].join(' · ')],e,subN))})}
   return out}
-function openPlanExcel(pl){S.modalKind='plxls';const modo=lsGet('xlsModo')||'c',rows=planExcelRows(pl,modo);
-  const head=['Bloque','Ejercicio','Series','Reps','Nota reps',...(modo==='c'?['Peso (kg)']:['Peso O','Peso S']),'RPE','Unilateral','Observaciones'];
+function openPlanExcel(pl){S.modalKind='plxls';const modo=lsGet('xlsModo')||'c',centro=lsGet('xlsCentro')!=='0',rows=planExcelRows(pl,modo,centro);
+  const head0=['Bloque','Ejercicio','Series','Reps','Nota reps',...(modo==='c'?['Peso (kg)']:['Peso O','Peso S']),'RPE','Unilateral','Observaciones'];
+  const head=centro?[head0[0],'Subloque',head0[1],'Grupo muscular',...head0.slice(2)]:head0;
   const dia=pl.date?new Date(pl.date+'T12:00:00').toLocaleDateString('es-ES',{weekday:'long'}):'';
   $('#modal').innerHTML=`<div class="modal-card wide-m" role="dialog" aria-modal="true" aria-labelledby="xlT"><div class="sec-h"><h2 id="xlT">Copiar para el Excel</h2><button class="icon-btn" data-act="wClose" aria-label="Cerrar">×</button></div>
     <div class="field"><span class="lbl">Plantilla</span><div class="seg three" role="radiogroup">${[['c','Un cliente'],['o','Pareja: 1.ª col.'],['s','Pareja: 2.ª col.']].map(([k,l])=>`<button type="button" role="radio" aria-checked="${modo===k}" class="${modo===k?'on':''}" data-act="plXlsModo" data-v="${k}">${l}</button>`).join('')}</div></div>
+    <div class="field"><span class="lbl">Columnas</span><div class="seg two" role="radiogroup">${[['1','Con Subloque y Grupo muscular'],['0','Sin ellas']].map(([k,l])=>`<button type="button" role="radio" aria-checked="${(centro?'1':'0')===k}" class="${(centro?'1':'0')===k?'on':''}" data-act="plXlsCentro" data-v="${k}">${l}</button>`).join('')}</div></div>
     <span class="hint">En la tabla de la sesión del Excel pon <b>Día: ${esc(dia)}</b> y <b>Nombre: ${esc(pl.title||'')}</b>. Luego haz clic en la primera celda de <b>Bloque</b> (debajo de la cabecera) y pega (Ctrl+V).</span>
     <div class="xls-prev"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${esc(String(c))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
     <button class="btn primary wide" data-act="plXlsCopy">${ic('copy','sm')}Copiar ${rows.length} fila${rows.length===1?'':'s'}</button>
@@ -2774,23 +2779,34 @@ const xNum=v=>{const m=String(v??'').replace(/(\d)'(\d)/,'$1.$2').match(/\d+(?:[
 const xSeg=t=>{t=String(t||'').replace(/[’′]/g,"'").replace(/[”″]/g,'"').replace(/,/g,'.');let m=t.match(/(\d+(?:\.\d+)?)\s*'\s*(\d+(?:\.\d+)?)\s*(''|")/);if(m)return +m[1]*60+ +m[2];
   m=t.match(/(\d+(?:\.\d+)?)\s*(''|"|s\b|sg\b|seg|segundo)/i);if(m)return +m[1];m=t.match(/(\d+(?:\.\d+)?)\s*('(?!')|min)/i);return m?+m[1]*60:null};
 const X_PLYO=/ (salto|saltos|jump|jumps|pogo|pogos|drop|bound|bounds|multisalto|multisaltos|abalakov|cmj|comba|valla|vallas|hop|hops|patinador|skater|frenada|frenadas|snap|tuck|rebote|rebotes|slam|balon|lanzamiento|lanzamientos|throw) /;
+function tsvRows(t){t=String(t||'').replace(/\r\n?/g,'\n');const out=[];let row=[],cell='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){cell+='"';i++}else q=false}else cell+=ch;continue}
+    if(ch==='"'&&cell==='')q=true;else if(ch==='\t'){row.push(cell);cell=''}else if(ch==='\n'){row.push(cell);out.push(row);row=[];cell=''}else cell+=ch}
+  if(cell!==''||row.length){row.push(cell);out.push(row)}
+  return out.map(r=>r.map(c=>c.replace(/\s*\n\s*/g,' ').trim()))}
 function parseExcelPaste(txt,pesoIdx){
-  const lines=String(txt||'').replace(/\r/g,'').split('\n').map(l=>l.split('\t').map(c=>c.trim()));
+  const lines=tsvRows(txt);
   let col=null,titulo='',hi=-1;const pesos=[];
   lines.forEach((r,i)=>{r.forEach((c,j)=>{const k=xNorm(c);if(k==='nombre'||k==='nombre:'){const v=r.slice(j+1).find(x=>x);if(v&&!titulo)titulo=v}});
     if(col)return;const ks=r.map(xNorm);if(!ks.some(k=>k==='ejercicio'||k==='ejercicios'))return;
-    col={};hi=i;ks.forEach((k,j)=>{const z=k.replace(/ /g,'');if(z==='bloque'||z==='parte')col.bloque=j;else if(z==='ejercicio'||z==='ejercicios')col.name=j;else if(z==='series')col.series=j;
+    col={};hi=i;ks.forEach((k,j)=>{const z=k.replace(/ /g,'');if(z==='subloque'||z==='subbloque'||z==='superserie')col.sub=j;else if(z.startsWith('grupo'))col.grupo=j;else if(z==='bloque'||z==='parte')col.bloque=j;else if(z==='ejercicio'||z==='ejercicios')col.name=j;else if(z==='series')col.series=j;
       else if(z==='reps'||z==='repeticiones')col.reps=j;else if(z.startsWith('notarep'))col.nota=j;else if(z==='rpe')col.rpe=j;else if(z==='unilateral')col.uni=j;
       else if(z.startsWith('observ'))col.obs=j;else if(z.startsWith('pliometr'))col.plyo=j;else if(z.startsWith('peso')||z==='kg'||z==='carga')pesos.push({j,l:(k.match(/^peso\s+([a-z])$/)||[])[1]?.toUpperCase()||''})})});
   let rows=hi>=0?lines.slice(hi+1):lines;
-  if(!col){const n=Math.max(...lines.map(r=>r.length));col={bloque:0,name:1,series:2,reps:3,nota:4};
-    if(n>=10){pesos.push({j:5,l:'O'},{j:6,l:'S'});Object.assign(col,{rpe:7,uni:8,obs:9})}else{pesos.push({j:5,l:''});Object.assign(col,{rpe:6,uni:7,obs:8})}}
+  if(!col){const n=Math.max(...lines.map(r=>r.length));
+    if(n>=11){col={bloque:0,sub:1,name:2,grupo:3,series:4,reps:5,nota:6};   // plantilla del centro (con Subloque y Grupo muscular)
+      if(n>=12){pesos.push({j:7,l:'O'},{j:8,l:'S'});Object.assign(col,{rpe:9,uni:10,obs:11})}else{pesos.push({j:7,l:''});Object.assign(col,{rpe:8,uni:9,obs:10})}}
+    else{col={bloque:0,name:1,series:2,reps:3,nota:4};
+      if(n>=10){pesos.push({j:5,l:'O'},{j:6,l:'S'});Object.assign(col,{rpe:7,uni:8,obs:9})}else{pesos.push({j:5,l:''});Object.assign(col,{rpe:6,uni:7,obs:8})}}}
   const pj=pesos[Math.min(pesoIdx||0,Math.max(0,pesos.length-1))]?.j;
   const g=(r,k)=>col[k]==null?'':(r[col[k]]??'');
-  const exs=[];let bloque='',bloqueTxt='',cardio=null,avisos=[];
+  const exs=[];let bloque='',bloqueTxt='',cardio=null,avisos=[],sinNombre=0;
+  const subs=[];   // [índice en exs, subloque] para marcar biseries (mismo número de Subloque seguido)
   for(const r of rows){const name=g(r,'name').replace(/\s+/g,' ');
     if(g(r,'bloque')&&!/^sesion\b/.test(xNorm(g(r,'bloque')))){bloque=xBloque(g(r,'bloque'));bloqueTxt=g(r,'bloque')}
-    if(!name||/^(sesion|dia|nombre|rpe pre|rpe post)\b/.test(xNorm(name)))continue;
+    if(!name){if(g(r,'series')||g(r,'reps'))sinNombre++;continue}
+    if(/^(sesion|dia|nombre|rpe pre|rpe post)\b/.test(xNorm(name)))continue;
     const tipo=bloque||'p';if(tipo==='otra')continue;
     const obs=g(r,'obs'),nota=g(r,'nota'),repsTxt=g(r,'reps'),pesoTxt=pj==null?'':String(r[pj]??'');
     if(tipo==='aer'){const t=obs||repsTxt,mn=xNum(t),z=String(t).match(/z\s*([1-5])/i);cardio={type:name,minutes:mn||20,zone:z?+z[1]:2};continue}
@@ -2810,7 +2826,12 @@ function parseExcelPaste(txt,pesoIdx){
       if(last&&normTxt(last.name)===normTxt(nm)&&(last.variant||'')===varTxt&&!!last.act===act){for(let q=0;q<series;q++)last.sets.push({...set});return}
       const ex={name:nm,variant:varTxt,unilateral:/^(si|s|x|1)$/.test(xNorm(g(r,'uni'))),sets:Array.from({length:series},()=>({...set}))};
       if(nota2)ex.note=nota2;if(act)ex.act=true;if(plyo){ex.plyo=true;ex.plyoAuto=false;if(kg>0)ex.plyoKg=true}
-      exs.push(ex)})}
+      exs.push(ex);if(g(r,'sub'))subs.push([exs.length-1,g(r,'sub'),bloqueTxt])})}
+  // Subloque: los ejercicios seguidos con el mismo número van juntos (biserie, triserie…)
+  for(let i=0;i<subs.length;){let j=i;while(j+1<subs.length&&subs[j+1][1]===subs[i][1]&&subs[j+1][2]===subs[i][2]&&subs[j+1][0]===subs[j][0]+1)j++;
+    const n=j-i+1;if(n>1)for(let k=i;k<=j;k++){const e=exs[subs[k][0]];const t=n===2?'biserie':n===3?'triserie':'circuito';if(!/(biserie|triserie|circuito)/.test(e.variant||''))e.variant=[t,e.variant].filter(x=>x).join(' · ')}
+    i=j+1}
+  if(sinNombre)avisos.push(`${sinNombre} fila${sinNombre===1?'':'s'} con series pero sin ejercicio (no se ha${sinNombre===1?'':'n'} pegado)`);
   return {exs,titulo,cardio,pesos:pesos.map(x=>x.l||'Peso'),avisos}}
 function openPlanPaste(){S.modalKind='plpaste';const pl=planById(S.arg);if(!pl)return;const d=S.pasteTxt||'',pi=+(lsGet('pastePeso')||0),r=parseExcelPaste(d,pi);
   const act=r.exs.filter(e=>e.act),main=r.exs.filter(e=>!e.act);
@@ -2819,6 +2840,7 @@ function openPlanPaste(){S.modalKind='plpaste';const pl=planById(S.arg);if(!pl)r
     <span class="hint">En el Excel selecciona la tabla de la sesión (puedes incluir la fila de cabecera y las de Día y Nombre), cópiala (Ctrl+C) y pégala aquí (Ctrl+V).</span>
     <textarea id="pasteBox" rows="5" placeholder="Pega aquí las filas de la sesión…" aria-label="Filas copiadas del Excel">${esc(d)}</textarea>
     ${r.pesos.length>1?`<div class="field"><span class="lbl">¿Qué columna de peso es de ${esc(prof(pl.userId)?.name||'este cliente')}?</span><div class="seg" role="radiogroup">${r.pesos.map((l,i)=>`<button type="button" role="radio" aria-checked="${pi===i}" class="${pi===i?'on':''}" data-act="plPastePeso" data-v="${i}">${l==='Peso'?'Peso '+(i+1):'Peso '+l}</button>`).join('')}</div></div>`:''}
+    ${r.avisos.length?`<span class="note warn slim">${r.avisos.map(esc).join(' · ')}</span>`:''}
     ${r.exs.length||r.cardio?`<div class="paste-prev">${r.titulo?`<span class="lbl">Nombre: ${esc(r.titulo)}</span>`:''}
       ${act.length?`<span class="lbl">Activación</span><ul>${act.map(li).join('')}</ul>`:''}${main.length?`<span class="lbl">Parte principal</span><ul>${main.map(li).join('')}</ul>`:''}
       ${r.cardio?`<span class="lbl">Aeróbico post-sesión</span><span class="hint">${esc(r.cardio.type)} · ${r.cardio.minutes} min · Z${r.cardio.zone}</span>`:''}</div>
@@ -3389,7 +3411,8 @@ const A={
     if(r.cardio)pl.cardio=r.cardio;if(r.titulo&&(!pl.title||/^(fuerza|entreno|sesi[oó]n)/i.test(pl.title)))pl.title=r.titulo;
     await savePlan(pl);closeModal();render();toast(`${r.exs.length} ejercicio${r.exs.length===1?'':'s'} pegado${r.exs.length===1?'':'s'}`)},
   plXlsModo(_,b){lsSet('xlsModo',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
-  async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
+  plXlsCentro(_,b){lsSet('xlsCentro',b.dataset.v);const pl=planById(S.arg);if(pl)openPlanExcel(pl)},
+  async plXlsCopy(){const pl=planById(S.arg);if(!pl)return;const tsv=planExcelRows(pl,lsGet('xlsModo')||'c',lsGet('xlsCentro')!=='0').map(r=>r.map(c=>String(c).replace(/[\t\n]/g,' ')).join('\t')).join('\n');
     try{await navigator.clipboard.writeText(tsv);toast('Copiado: pégalo en la primera celda de Bloque de esa sesión')}catch(e){toast('No se pudo copiar: selecciona la tabla y cópiala a mano')}},
   plStart(){startPlan(planById(S.arg))},
   plOpenDone(){const pl=planById(S.arg);if(stById(pl.doneId))go('ssum',pl.doneId);else go('summary',pl.doneId)},
